@@ -15,31 +15,38 @@
   <div style="height: 64px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(21,23,26,0.10), 0 0 0 1px rgba(21,23,26,0.05); display: flex; align-items: center; justify-content: space-between; padding: 0 8px">
     <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
       <sc-if value="{{t.on}}" hint-placeholder-val="{{false}}">
-        <a class="tab" href="{{t.href}}" aria-label="{{t.label}}" aria-current="page" style="height: 48px; padding: 0 16px; border-radius: 999px; background: #15171A; color: #FFFFFF; display: flex; align-items: center; gap: 8px; text-decoration: none">
+        <a class="tab" href="{{t.href}}" aria-label="{{t.aria}}" aria-current="page" style="position: relative; height: 48px; padding: 0 16px; border-radius: 999px; background: #15171A; color: #FFFFFF; display: flex; align-items: center; gap: 8px; text-decoration: none">
           <dc-import name="Icon" icon="{{t.icon}}" size="22" hint-size="22px,22px"></dc-import>
           <span style="font-size: 14px; font-weight: 600; white-space: nowrap">{{t.label}}</span>
+          <sc-if value="{{t.dot}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A; box-shadow: 0 0 0 2px #FFFFFF"></span></sc-if>
         </a>
       </sc-if>
       <sc-if value="{{t.off}}" hint-placeholder-val="{{true}}">
-        <a class="tab" href="{{t.href}}" aria-label="{{t.label}}" style="height: 48px; width: 48px; border-radius: 999px; color: #5C6066; display: flex; align-items: center; justify-content: center; text-decoration: none">
+        <a class="tab" href="{{t.href}}" aria-label="{{t.aria}}" style="position: relative; height: 48px; width: 48px; border-radius: 999px; color: #5C6066; display: flex; align-items: center; justify-content: center; text-decoration: none">
           <dc-import name="Icon" icon="{{t.icon}}" size="22" hint-size="22px,22px"></dc-import>
+          <sc-if value="{{t.dot}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A; box-shadow: 0 0 0 2px #FFFFFF"></span></sc-if>
         </a>
       </sc-if>
     </sc-for>
   </div>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"vecka","options":["vecka","recept","bibliotek","inkop","mer"]},"$preview":{"width":390,"height":104}}'>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"vecka","options":["vecka","recept","bibliotek","inkop","mer"]},"unseen":{"editor":"boolean","default":true},"$preview":{"width":390,"height":104}}'>
 class Component extends DCLogic {
   renderVals() {
     const active = this.props.active ?? 'vecka';
+    // Green dot on "Mer" while "Nytt i appen" has unseen changes (default: yes, as on the Mer artboard)
+    const unseen = this.props.unseen ?? true;
     const tabs = [
       { id: 'vecka', label: 'Vecka', icon: 'calendar', href: 'Main.dc.html' },
       { id: 'recept', label: 'Recept', icon: 'utensils', href: 'Recept.dc.html' },
       { id: 'bibliotek', label: 'Bibliotek', icon: 'book', href: 'Bibliotek.dc.html' },
       { id: 'inkop', label: 'Inköp', icon: 'cart', href: 'Inkop.dc.html' },
       { id: 'mer', label: 'Mer', icon: 'more', href: 'Mer.dc.html' }
-    ].map(t => ({ ...t, on: t.id === active, off: t.id !== active }));
+    ].map(t => {
+      const dot = t.id === 'mer' && unseen;
+      return { ...t, on: t.id === active, off: t.id !== active, dot, aria: dot ? t.label + ', nytt i appen' : t.label };
+    });
     return { tabs };
   }
 }

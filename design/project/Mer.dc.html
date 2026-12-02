@@ -13,6 +13,8 @@
 body{margin:0}
 a{color:inherit;text-decoration:none}
 .r:hover{background:#F5F4EF}
+.dx:hover{background:rgba(255,255,255,0.5);color:#0F4A2E}
+.vl:hover{color:#5C6066}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #8B8A86; font-family: Inter, system-ui, sans-serif; color: #15171A; -webkit-font-smoothing: antialiased">
@@ -26,6 +28,25 @@ a{color:inherit;text-decoration:none}
       </div>
     </div>
     <div style="padding: 0 16px 36px">
+      <sc-if value="{{show}}" hint-placeholder-val="{{true}}">
+        <section aria-label="Nytt i appen" style="background: #DDF3E4; color: #0F4A2E; border-radius: 24px; padding: 16px; margin-bottom: 16px">
+          <div style="display: flex; align-items: flex-start; gap: 12px">
+            <span style="width: 40px; height: 40px; border-radius: 999px; background: rgba(255,255,255,0.7); display: flex; align-items: center; justify-content: center; flex-shrink: 0"><dc-import name="Icon" icon="sparkles" size="20" hint-size="20px,20px"></dc-import></span>
+            <div style="flex: 1; min-width: 0">
+              <p style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 17px; font-weight: 700; line-height: 1.25">Nytt i appen</p>
+              <p style="margin: 2px 0 0; font-size: 14px; color: rgba(15,74,46,0.8)">15 nya ändringar de senaste två veckorna</p>
+            </div>
+            <button onClick="{{dismiss}}" aria-label="Dölj" class="dx" style="width: 36px; height: 36px; margin: -4px -4px 0 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: rgba(15,74,46,0.6); display: flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer"><dc-import name="Icon" icon="x" size="20" hint-size="20px,20px"></dc-import></button>
+          </div>
+          <ul style="margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.43">
+            <li style="display: flex; gap: 8px; min-width: 0"><span aria-hidden="true" style="color: rgba(15,74,46,0.5)">•</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Pick a picture for every dish automatically</span></li>
+            <li style="display: flex; gap: 8px; min-width: 0"><span aria-hidden="true" style="color: rgba(15,74,46,0.5)">•</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Inköp: Willys som tredje butik</span></li>
+            <li style="display: flex; gap: 8px; min-width: 0"><span aria-hidden="true" style="color: rgba(15,74,46,0.5)">•</span><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Replace popup dialogs with sub-pages and inline UI</span></li>
+            <li style="padding-left: 16px; color: rgba(15,74,46,0.7)">och 12 till</li>
+          </ul>
+          <a href="NyttIAppen.dc.html" style="margin-top: 12px; height: 44px; border-radius: 999px; background: #0F4A2E; color: #FFFFFF; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">Visa nyheterna</a>
+        </section>
+      </sc-if>
       <div style="background: #FFFFFF; border-radius: 24px; overflow: hidden">
         <a class="r" href="Forrad.dc.html" style="min-height: 56px; padding: 0 16px; display: flex; align-items: center; gap: 12px; font-size: 15px"><span style="color: #5C6066"><dc-import name="Icon" icon="package" size="20" hint-size="20px,20px"></dc-import></span><span style="flex: 1; font-weight: 500">Förråd</span><span style="color: #8A8E94"><dc-import name="Icon" icon="chevron-right" size="16" hint-size="16px,16px"></dc-import></span></a>
         <a class="r" href="Spel.dc.html" style="min-height: 56px; padding: 0 16px; display: flex; align-items: center; gap: 12px; font-size: 15px; border-top: 1px solid #EEEDE7"><span style="color: #5C6066"><dc-import name="Icon" icon="gamepad" size="20" hint-size="20px,20px"></dc-import></span><span style="flex: 1; font-weight: 500">Spel</span><span style="color: #8A8E94"><dc-import name="Icon" icon="chevron-right" size="16" hint-size="16px,16px"></dc-import></span></a>
@@ -35,13 +56,18 @@ a{color:inherit;text-decoration:none}
         <span style="font-size: 12px; color: #5C6066">Sparat ✓</span>
         <a href="Login.dc.html" style="height: 44px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: #B91C1C; display: flex; align-items: center; gap: 8px"><dc-import name="Icon" icon="logout" size="16" hint-size="16px,16px"></dc-import>Logga ut</a>
       </div>
+      <a href="NyttIAppen.dc.html" class="vl" title="Version 2026.12.2 (15dfa84) – visa vad som är nytt" style="width: fit-content; height: 44px; margin: 24px auto 0; padding: 0 16px; font-size: 12px; color: #8A8E94; display: flex; align-items: center; gap: 6px">Version 2026.12.2<sc-if value="{{show}}" hint-placeholder-val="{{true}}"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A"></span></sc-if></a>
     </div>
   </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  renderVals() { return {}; }
+  constructor(p) { super(p); this.state = { seen: false }; }
+  renderVals() {
+    // "Nytt i appen" shows while changes from the last two weeks are unseen; ✕ marks them seen.
+    return { show: !this.state.seen, dismiss: () => this.setState({ seen: true }) };
+  }
 }
 </script>
 </body>
