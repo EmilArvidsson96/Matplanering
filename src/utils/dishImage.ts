@@ -42,6 +42,11 @@ export function dishImageUrl(dish: Dish): string | undefined {
 }
 
 const RETRY_AFTER_DAYS = 14
+/**
+ * Bumped when the search improves: "nothing found" results from an older
+ * version are searched again. v2: version 1 saved Bing outages as "nothing found".
+ */
+export const AUTO_IMAGE_VERSION = 2
 
 /** True when the background job should look for (another) picture. */
 export function needsAutoImage(dish: Dish, today = new Date()): boolean {
@@ -49,6 +54,7 @@ export function needsAutoImage(dish: Dish, today = new Date()): boolean {
   const a = dish.autoImage
   if (!a || a.key !== autoImageKey(dish)) return true
   if (a.url) return false
+  if ((a.v ?? 1) < AUTO_IMAGE_VERSION) return true
   const age = (today.getTime() - new Date(a.at).getTime()) / 86400000
   return !(age < RETRY_AFTER_DAYS)
 }
@@ -193,13 +199,36 @@ interface BingHit {
   h: number
 }
 
+/** Bing gave nothing usable right now (throttled or down) — try again later. */
+export class SearchUnavailableError extends Error {
+  constructor(msg = 'Bildsökningen svarar inte just nu, försök igen om en stund.') { super(msg) }
+}
+
+const BING_ATTEMPTS = 3
+
+/**
+ * Bing image search through the proxy. From the Worker, Bing now and then
+ * answers with an empty "Unable to process this search" page (it returns hits
+ * even for nonsense words otherwise), so an empty page is retried and, if it
+ * stays empty, reported as unavailable rather than as "no pictures".
+ */
 async function bingImages(query: string): Promise<BingHit[]> {
   const url = 'https://www.bing.com/images/search?' + new URLSearchParams({
     q: query, qft: '+filterui:photo-photo', form: 'IRFLTR', first: '1',
   })
-  const res = await fetch(proxiedUrl(url))
-  if (!res.ok) throw new Error(`Bildsökningen svarade ${res.status}`)
-  const doc = new DOMParser().parseFromString(await res.text(), 'text/html')
+  for (let attempt = 0; attempt < BING_ATTEMPTS; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, 1000 * attempt))
+    let res: Response
+    try { res = await fetch(proxiedUrl(url)) } catch { continue }
+    if (!res.ok) continue
+    const hits = parseBing(await res.text())
+    if (hits.length > 0) return hits
+  }
+  throw new SearchUnavailableError()
+}
+
+function parseBing(html: string): BingHit[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
   const hits: BingHit[] = []
   doc.querySelectorAll('a.iusc[m]').forEach(a => {
     try {
@@ -354,7 +383,7 @@ export async function pickDishImage(dish: Pick<Dish, 'name' | 'recipeUrl'>, maxA
 }
 
 export function toAutoImage(dish: Pick<Dish, 'name' | 'recipeUrl'>, pick: ImagePick | null): DishAutoImage {
-  const base = { key: autoImageKey(dish), at: new Date().toISOString() }
+  const base = { key: autoImageKey(dish), at: new Date().toISOString(), v: AUTO_IMAGE_VERSION }
   if (!pick) return { url: '', ...base }
   return { url: pick.url, source: pick.source, pageUrl: pick.pageUrl, alternatives: pick.alternatives, ...base }
 }

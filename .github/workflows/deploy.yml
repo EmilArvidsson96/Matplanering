@@ -11,6 +11,9 @@ permissions:
   id-token: write
 
 # Queue deployments instead of cancelling one that is already publishing.
+# Queued runs can still be for an older commit (GitHub sometimes delivers a push
+# event minutes late), so each run also checks that its commit is still the tip
+# of master before building and again before publishing; see "freshness" below.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -18,28 +21,55 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.freshness.outputs.current }}
     steps:
+      # Skip a run whose commit is no longer the tip of master: publishing it
+      # would roll the site back. The newer commit's own run deploys instead.
+      # Manual runs on other branches are not checked.
+      - name: Check that this commit is still the tip of master
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: $GITHUB_SHA is no longer the tip of master ($tip is)."
+          fi
+
       - uses: actions/checkout@v6.0.2
+        if: steps.freshness.outputs.current == 'true'
         with:
           # Full history: the build reads the app version and the "Nytt i appen"
           # changelog from git (see vite.config.ts).
           fetch-depth: 0
 
       - uses: actions/setup-node@v6.4.0
+        if: steps.freshness.outputs.current == 'true'
         with:
           node-version: '22'
           cache: 'npm'
 
       - run: npm ci
+        if: steps.freshness.outputs.current == 'true'
 
       - run: npm run build
+        if: steps.freshness.outputs.current == 'true'
         env:
           VITE_GITHUB_TOKEN: ${{ secrets.VITE_GITHUB_TOKEN }}
           VITE_APP_PIN: ${{ secrets.VITE_APP_PIN }}
 
       - uses: actions/configure-pages@v6.0.0
+        if: steps.freshness.outputs.current == 'true'
 
       - uses: actions/upload-pages-artifact@v5.0.0
+        if: steps.freshness.outputs.current == 'true'
         with:
           path: dist
 
@@ -48,10 +78,29 @@ jobs:
   # back to back in one job).
   deploy:
     needs: build
+    if: needs.build.outputs.current == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # Check again: master may have moved on while this run was building.
+      - name: Check that this commit is still the tip of master
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: $GITHUB_SHA is no longer the tip of master ($tip is)."
+          fi
+
       - uses: actions/deploy-pages@v5.0.0
+        if: steps.freshness.outputs.current == 'true'
         id: deployment

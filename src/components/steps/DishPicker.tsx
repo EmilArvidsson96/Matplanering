@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef } from 'react'
+import { Search } from 'lucide-react'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useWeekStore } from '../../store/weekStore'
 import { dishPopularity, dishLastCooked, dayOfYear } from '../../utils/weekUtils'
@@ -100,28 +101,40 @@ export default function DishPicker({ onSelect, onClose, weekMealIds }: Props) {
   }, [dishes, search, active, sort, weeks, today])
 
   return (
-    <SubPage ref={pageRef} title="Välj rätt från biblioteket" onClose={onClose} wide>
-      {/* Search + sort */}
-      <div className="flex gap-2 mb-3">
-        <input
-          autoFocus
-          type="text"
-          placeholder="Sök rätt…"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          className="flex-1 field focus:outline-none focus:ring-2 focus:ring-brand-300"
-        />
-        <select
-          value={sort}
-          onChange={e => setSort(e.target.value as SortOrder)}
-          className="field bg-white"
-        >
-          <option value="alfabetisk">A–Ö</option>
-          <option value="popularitet">Populärast</option>
-          <option value="säsong">Säsong</option>
-        </select>
-      </div>
-
+    <SubPage
+      ref={pageRef}
+      title="Välj rätt från biblioteket"
+      onClose={onClose}
+      wide
+      // In the toolbar so the search stays in view while the list scrolls.
+      toolbar={
+        <div className="flex gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-soft pointer-events-none" />
+            <input
+              autoFocus
+              type="search"
+              enterKeyHint="search"
+              aria-label="Sök rätt"
+              placeholder="Sök rätt…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="field rounded-full pl-11 border-ink-faint/50 shadow-sm"
+            />
+          </div>
+          <select
+            aria-label="Sortera"
+            value={sort}
+            onChange={e => setSort(e.target.value as SortOrder)}
+            className="field w-auto rounded-full bg-white border-ink-faint/50 shadow-sm"
+          >
+            <option value="alfabetisk">A–Ö</option>
+            <option value="popularitet">Populärast</option>
+            <option value="säsong">Säsong</option>
+          </select>
+        </div>
+      }
+    >
       {/* Filter groups — each group is a collapsible row */}
       <div className="border border-line-soft rounded-xl overflow-hidden mb-3 divide-y divide-line-soft">
         {FILTERS.map(({ key, label, values }) => {

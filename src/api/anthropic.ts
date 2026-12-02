@@ -764,8 +764,12 @@ export interface ProductMatchInput {
   name: string
   amount: string
   unit: string
+  /** What the recipe or the household actually wrote, when it says more than the name. */
+  details?: string[]
   /** Product the household picked last time, if any. */
   current?: number
+  /** The user added the row or said "Köp": never skip it as something you have at home. */
+  wanted?: boolean
   candidates: Array<{ id: number; name: string; packSize: string; price: number; onSale: boolean; offer?: string; tags: string[] }>
 }
 
@@ -823,6 +827,7 @@ function rulesText(settings: AppSettings): string {
 const MATCH_SYSTEM = `Du hjälper ett svenskt hushåll att handla mat online (Mathem eller ICA). För varje vara på inköpslistan får du mängd, enhet och produktkandidater från butikens sök (id, namn, förpackningsstorlek, pris, om den är på extrapris, och butikens etiketter som "Lactose free", "Från Sverige", "Ekologisk", samt eventuellt erbjudande som "3 för 56 kr").
 
 Välj den kandidat som bäst motsvarar varan och räkna ut hur många förpackningar som behövs för att täcka mängden (minst 1). Tänk på:
+- Namnet är varan i sin enklaste form. Har varan "details" är det vad receptet eller hushållet skrev. Följ det som säger vilken produkt det ska vara (märke, ekologisk, laktosfri, fetthalt, storlek), men inte tillagning som "hackad" eller "rumsvarm".
 - Välj rätt sorts produkt, inte bara det som rankas högst (t.ex. "gul lök" ska vara lök, inte läsk; "fryst majs" ska vara fryst).
 - Föredra vanliga basprodukter i lagom förpackning.
 - Mängder som "0 st" eller små mängder kryddor (msk, tsk, krm) betyder en förpackning.
@@ -830,7 +835,9 @@ Välj den kandidat som bäst motsvarar varan och räkna ut hur många förpackni
 - Om varan har "current" (hushållets tidigare val) ska du behålla det som productId, utom när det bryter mot en huvudregel nedan. Då väljer du en kandidat som följer regeln och förklarar kort i reason.
 - Huvudreglerna nedan går före pris och sökrankning.
 
-Sätt productId till null (och quantity 0) om varan är salt, peppar, vatten, matolja, vetemjöl eller liknande basvara som nästan alla har hemma, om raden inte är en vara, eller om ingen kandidat passar. Skriv då en kort reason.`
+Sätt productId till null (och quantity 0) om varan är salt, peppar, vatten, matolja, vetemjöl eller liknande basvara som nästan alla har hemma, om raden inte är en vara, eller om ingen kandidat passar. Skriv då en kort reason.
+
+Om varan har "wanted": true har hushållet själv lagt till den eller sagt att den ska köpas. Välj då alltid en produkt när någon kandidat passar, även för basvaror, och skriv aldrig att den nog finns hemma.`
 
 const OFFERS_TEXT = `
 

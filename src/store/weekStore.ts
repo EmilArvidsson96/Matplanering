@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid'
 import type { WeekPlan, PlannedMeal, MealComponent, ScheduleSlot, ShoppingItem, MealType, MealAssignment, StepsCompleted } from '../types'
 import { record } from './undoStore'
 import { currentWeekId, createEmptyWeek, applyWeekWindow, scaleMealComponents } from '../utils/weekUtils'
+import { shoppingInputsKey, withSyncedShopping } from './shoppingSync'
 
 interface WeekStore {
   weeks: Record<string, WeekPlan>       // weekId -> WeekPlan
@@ -51,7 +52,8 @@ interface WeekStore {
   restoreShoppingItem: (id: string) => void
   /** Patch several rows of a given week at once (used by background jobs). */
   patchShoppingItems: (weekId: string, patches: Record<string, Partial<ShoppingItem>>) => void
-  rebuildShoppingFromIngredients: (items: ShoppingItem[]) => void
+  /** Bring the recipe rows in step with the meals (also happens on its own when meals change). */
+  syncShopping: () => void
   dismissMergeSuggestion: (key: string) => void
 }
 
@@ -63,12 +65,18 @@ export const useWeekStore = create<WeekStore>((set, get) => {
     }))
   }
 
-  /** Change the active week and record the change for undo. */
+  /**
+   * Change the active week and record the change for undo. When the meals
+   * change what there is to buy, the shopping list follows in the same step.
+   */
   function mutateActive(fn: (plan: WeekPlan) => WeekPlan, coalesceKey?: string) {
     const id = get().activeWeekId
     const before = get().weeks[id] ?? createEmptyWeek(id, 2)
-    const after = fn(before)
+    let after = fn(before)
     if (after === before) return
+    if (after.meals !== before.meals && shoppingInputsKey(after.meals) !== shoppingInputsKey(before.meals)) {
+      after = withSyncedShopping(after)
+    }
     restore(id, after)
     record(() => restore(id, before), () => restore(id, after), coalesceKey && `${id}:${coalesceKey}`)
   }
@@ -275,12 +283,7 @@ export const useWeekStore = create<WeekStore>((set, get) => {
         }
       }),
 
-    rebuildShoppingFromIngredients: (items) =>
-      mutateActive((p) => {
-        // Deleted rows are dropped for good when the list is rebuilt.
-        const manual = p.shoppingList.filter((it) => !it.isAutoAdded && !it.deletedAt)
-        return { ...p, shoppingList: [...manual, ...items] }
-      }),
+    syncShopping: () => mutateActive(withSyncedShopping),
 
     dismissMergeSuggestion: (key) =>
       mutateActive((p) => ({
@@ -293,4 +296,18 @@ export const useWeekStore = create<WeekStore>((set, get) => {
 export function activeWeek(store: WeekStore): WeekPlan {
   const id = store.activeWeekId
   return store.weeks[id] ?? createEmptyWeek(id, 2)
+}
+
+/**
+ * A new store suggestion for a row, keeping the extra products the user put
+ * on it (a background refresh only replaces the main product).
+ */
+export function keepExtras<T extends { product: unknown; extras?: unknown }>(
+  weekId: string, itemId: string, field: 'mathem' | 'ica' | 'willys', next: T,
+): T {
+  if (!next.product || next.extras) return next
+  const row = useWeekStore.getState().weeks[weekId]?.shoppingList.find(i => i.id === itemId)
+  const prev = row?.[field]
+  if (!prev?.extras || (field === 'ica' && row?.ica?.store !== (next as { store?: string }).store)) return next
+  return { ...next, extras: prev.extras }
 }
