@@ -2,10 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatedDiv, AnimatedUl } from '../common/Animated'
 import { Minus, Plus, Search } from 'lucide-react'
 import type { IcaSnapshot, IcaSuggestion, ShoppingItem, WillysSuggestion } from '../../types'
-import { searchIca, IcaRateLimited } from '../../api/ica'
-import { searchWillys, cachedWillys } from '../../api/willys'
+import { searchIca, onIcaUpdate, IcaRateLimited } from '../../api/ica'
+import { searchWillys, cachedWillys, onWillysUpdate } from '../../api/willys'
 import { fromIca, type StoreProduct } from '../../api/shops'
 import { icaCandidates, icaSnapshot, learnIcaChoice } from '../../store/icaJob'
+import { useIcaPrefetch } from '../../store/icaPrefetch'
+import { itemCost } from '../../store/priceRefresh'
 import { willysSnapshot, learnWillysChoice } from '../../store/willysJob'
 import { packsFor } from '../../store/mathemStore'
 import { buyModeOf } from '../../store/shoppingActions'
@@ -26,8 +28,14 @@ type Suggestion = IcaSuggestion | WillysSuggestion
 export interface StoreAdapter {
   field: 'ica' | 'willys'
   label: string
+  /** Indexed hits, however old. */
   cached: (s: Suggestion, q: string) => StoreProduct[] | undefined
+  /** Ask the store (the index has no answer yet). */
   search: (s: Suggestion, q: string) => Promise<StoreProduct[]>
+  /** Ask the store again in the background, to update the index. */
+  refresh: (s: Suggestion, q: string, cost: number) => void
+  /** Called when the store's products change in the index. */
+  subscribe: (s: Suggestion, fn: () => void) => () => void
   snapshot: (p: StoreProduct) => IcaSnapshot
   learn: (itemName: string, p: IcaSnapshot) => void
 }
@@ -40,6 +48,9 @@ export const ICA_ADAPTER: StoreAdapter = {
     const store = (s as IcaSuggestion).store
     return (await searchIca(store, q, 12)).map(p => fromIca(store, p))
   },
+  // ICA wants few calls, so refreshes go through the slow background fetch.
+  refresh: (s, q, cost) => useIcaPrefetch.getState().want((s as IcaSuggestion).store, [{ q, cost }]),
+  subscribe: (s, fn) => onIcaUpdate((s as IcaSuggestion).store, fn),
   snapshot: icaSnapshot,
   learn: (name, p) => learnIcaChoice(name, p, false),
 }
@@ -49,6 +60,8 @@ export const WILLYS_ADAPTER: StoreAdapter = {
   label: 'Willys',
   cached: (_, q) => cachedWillys(q),
   search: (_, q) => searchWillys(q, 12),
+  refresh: (_, q, cost) => { searchWillys(q, 12, cost).catch(() => { /* keep the indexed hits */ }) },
+  subscribe: (_, fn) => onWillysUpdate(fn),
   snapshot: willysSnapshot,
   learn: (name, p) => learnWillysChoice(name, p, false),
 }
@@ -121,19 +134,26 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
   const set = (patch: Partial<Suggestion>) => onUpdate({ [adapter.field]: { ...s, ...patch } })
   const [query, setQuery] = useState(s.query)
   const [hits, setHits] = useState<StoreProduct[] | null>(null)
+  const [shown, setShown] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const mode = buyModeOf(item)
   const fixed = findPreference(item.name, settings.productPreferences)?.fixedQuantity
 
   async function load(q: string) {
-    // Answers are cached for days, so most searches never reach ICA.
+    // The product index answers at once; the store is asked again in the background.
     const cached = adapter.cached(s, q)
-    if (cached) { setHits(cached); return }
+    if (cached) {
+      setHits(cached)
+      setShown(q)
+      adapter.refresh(s, q, itemCost(item))
+      return
+    }
     setBusy(true)
     setError(null)
     try {
       setHits(await adapter.search(s, q))
+      setShown(q)
     } catch (e) {
       setError(e instanceof IcaRateLimited
         ? 'ICA ber oss vänta några minuter innan nästa sökning.'
@@ -143,6 +163,11 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
     }
   }
   useEffect(() => { setQuery(s.query); if (s.query) load(s.query) }, [item.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // New prices from the background refresh: show them.
+  useEffect(() => shown === null ? undefined : adapter.subscribe(s, () => {
+    const fresh = adapter.cached(s, shown)
+    if (fresh) setHits(fresh)
+  }), [shown, adapter.field]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function choose(p: StoreProduct) {
     const snap = adapter.snapshot(p)

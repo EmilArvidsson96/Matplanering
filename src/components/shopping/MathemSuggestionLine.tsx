@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatedDiv, AnimatedUl } from '../common/Animated'
 import { Minus, Plus, Search } from 'lucide-react'
 import type { MathemSuggestion, ShoppingItem } from '../../types'
-import { searchMathem, type MathemProduct } from '../../api/mathem'
+import { searchMathem, cachedMathem, onMathemUpdate, type MathemProduct } from '../../api/mathem'
 import { useSettingsStore } from '../../store/settingsStore'
 import { learnChoice, packsFor, snapshot } from '../../store/mathemStore'
 import {
@@ -137,6 +137,7 @@ export function MathemRowEditor({ item, onUpdate, onClose }: {
   const set = (patch: Partial<MathemSuggestion>) => onUpdate({ mathem: { ...s, ...patch } })
   const [query, setQuery] = useState(s.query)
   const [hits, setHits] = useState<MathemProduct[] | null>(null)
+  const [shown, setShown] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const mode = buyModeOf(item)
@@ -148,14 +149,20 @@ export function MathemRowEditor({ item, onUpdate, onClose }: {
     setError(null)
     try {
       setHits(await searchMathem(q, 12))
+      setShown(q)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
     }
   }
-  // Alternatives come from the local search cache, so this is instant after the first time.
+  // Alternatives come from the product index, so this is instant after the first time.
   useEffect(() => { setQuery(s.query); if (s.query) load(s.query) }, [item.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Mathem is asked again in the background: show its new prices when they land.
+  useEffect(() => shown === null ? undefined : onMathemUpdate(() => {
+    const fresh = cachedMathem(shown, 12)
+    if (fresh) setHits(fresh)
+  }), [shown])
 
   function choose(p: MathemProduct) {
     const snap = snapshot(p)

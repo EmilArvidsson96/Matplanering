@@ -23,6 +23,7 @@ import AtHomeSection from './AtHomeSection'
 import { AnimatedDiv } from '../common/Animated'
 import RemovedSection from './RemovedSection'
 import { useMathemJob, packsFor } from '../../store/mathemStore'
+import { refreshPrices } from '../../store/priceRefresh'
 import { ingredientKey } from '../../utils/productMatch'
 import { guessAtHome, stockLevel, usageFraction } from '../../utils/stock'
 import { markAtHome, removeItem, recordStockUsage } from '../../store/shoppingActions'
@@ -295,6 +296,12 @@ export default function ShoppingPage() {
   useEffect(() => {
     if (willysNeed && !willysJob.running) willysJob.start(week.id, items)
   }, [willysNeed, willysJob.running, week.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Rows that already have products: the prices come from the product index,
+  // so ask the stores again in the background (most expensive row first) and
+  // let new prices land on the rows.
+  useEffect(() => {
+    refreshPrices(items, icaStore.id)
+  }, [week.id, icaStore.id, items.length > 0]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeItems = items.filter(i => !i.isExcluded)
   const purchasedCount = activeItems.filter(i => i.isPurchased).length

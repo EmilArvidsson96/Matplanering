@@ -33,8 +33,16 @@ butikens adress på ica.se.
   i flera minuter. Appen respekterar den: Workern skickar få anrop (upp till 10
   sökningar delar ett prisanrop via `/ica/batch`), cachar svar i 12 h och
   slutar direkt vid `202`. Appen hämtar priserna i bakgrunden i lugn takt så
-  fort inköpslistan finns, sparar dem lokalt i 3 dagar och pausar 5 minuter när
-  ICA ber om det. Vi försöker inte ta oss förbi spärren.
+  fort inköpslistan finns och pausar 5 minuter när ICA ber om det. Vi försöker
+  inte ta oss förbi spärren.
+- **Produktindex** per butik i `localStorage` (`matplan.ica.index.v1.<butik>`,
+  se `src/api/productIndex.ts`): varje produkt ICA returnerar sparas per id och
+  varje sökning som en id-lista. Raderna matchas direkt mot indexet, oavsett
+  ålder. Bakgrundshämtningen (`src/store/icaPrefetch.ts`) frågar sedan ICA igen
+  i prioritetsordning: först sökningar som saknas i indexet, sedan uppdatering
+  av indexerade, dyraste raden först. En sökning frågas inte om förrän den är
+  12 h gammal (Workern cachar svaren lika länge). Nya priser skrivs över på
+  veckans rader (`src/store/priceRefresh.ts`).
 
 ## ICA-inköpslistan (ICA-appen)
 
