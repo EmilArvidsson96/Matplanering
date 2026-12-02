@@ -176,6 +176,12 @@ Antalen valdes för hand utifrån mängd och förpackning, t.ex. vispgrädde 1 k
   Tidigare val slås upp via `/api/v1/products/<id>/` i stället för att söka
   på namnet. Nya priser skrivs över på veckans rader
   (`src/store/priceRefresh.ts`).
+- **Delat mellan enheter:** indexet sparas också i matplanering-data som
+  `products/mathem.json` (`src/store/productSync.ts`). Filen läses i
+  bakgrunden när appen startar och slås ihop med det lokala indexet (nyaste
+  svaret per produkt vinner). Den sparas bara när enheten har nya eller
+  ändrade produkter, högst var 10:e minut, med de senaste ~1 500 produkterna
+  så att filen håller sig under GitHubs gräns på 1 MB.
 - "Uppdatera från recept" behåller förslaget för ingredienser som finns kvar
   och räknar om antalet förpackningar.
 - Extrapris = `discount.is_discounted` eller kampanjen "Extrapris".

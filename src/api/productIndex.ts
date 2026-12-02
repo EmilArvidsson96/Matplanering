@@ -7,6 +7,9 @@
  * Calls to a store go through its queue, in this order:
  *  1. lookups the index has no answer for (someone is waiting for them),
  *  2. refreshes of indexed answers, the most expensive item first.
+ *
+ * The index is shared between devices through matplanering-data by
+ * store/productSync.ts (exportData / merge below).
  */
 
 export interface IndexedProduct {
@@ -31,15 +34,36 @@ export interface ProductIndex<P extends IndexedProduct> {
   put: (products: P[], q?: string) => void
   /** Called with the products whose data changed (new products included). */
   subscribe: (fn: (changed: P[]) => void) => () => void
+  /** Called when a store answer changed this index (products or a search's hits). */
+  watch: (fn: () => void) => () => void
+  /** The newest part of the index: up to maxProducts, and the searches whose products are all in it. */
+  exportData: (maxProducts: number, maxQueries: number) => IndexData<P>
+  /** Take the entries another copy (another device) has newer answers for. */
+  merge: (other: IndexData<P>) => void
 }
 
 export const queryKey = (q: string) => q.trim().toLowerCase()
+
+// Every index by name ("mathem", "willys", "ica-<store>"), for the sync.
+const registry = new Map<string, ProductIndex<IndexedProduct>>()
+const registryListeners = new Set<(name: string, index: ProductIndex<IndexedProduct>) => void>()
+
+/** Called for every index, those that exist now and those created later (ICA's are per store). */
+export function onIndex(fn: (name: string, index: ProductIndex<IndexedProduct>) => void): () => void {
+  for (const [name, index] of registry) fn(name, index)
+  registryListeners.add(fn)
+  return () => { registryListeners.delete(fn) }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * A persistent index in localStorage. Oldest entries go first when it's full.
  * `migrate` fills a new index from an older cache format (once).
  */
 export function createProductIndex<P extends IndexedProduct>(opts: {
+  /** Name in matplanering-data: products/<name>.json. */
+  name: string
   storageKey: string
   maxProducts?: number
   maxQueries?: number
@@ -49,6 +73,7 @@ export function createProductIndex<P extends IndexedProduct>(opts: {
   const maxQueries = opts.maxQueries ?? 600
   const data = load()
   const listeners = new Set<(changed: P[]) => void>()
+  const watchers = new Set<() => void>()
   let saveTimer: ReturnType<typeof setTimeout> | undefined
 
   function load(): IndexData<P> {
@@ -95,7 +120,11 @@ export function createProductIndex<P extends IndexedProduct>(opts: {
     saveTimer = setTimeout(save, 500)
   }
 
-  return {
+  function notify(changed: P[]) {
+    if (changed.length) for (const fn of listeners) fn(changed)
+  }
+
+  const index: ProductIndex<P> = {
     product: id => data.products[String(id)]?.p,
     productAt: id => data.products[String(id)]?.at ?? 0,
     query: q => {
@@ -112,18 +141,57 @@ export function createProductIndex<P extends IndexedProduct>(opts: {
       for (const p of products) {
         const key = String(p.id)
         const old = data.products[key]?.p
-        if (!old || JSON.stringify(old) !== JSON.stringify(p)) changed.push(p)
+        if (!old || !same(old, p)) changed.push(p)
         data.products[key] = { p, at: now }
       }
-      if (q !== undefined) data.queries[queryKey(q)] = { ids: products.map(p => p.id), at: now }
+      let hitsChanged = false
+      if (q !== undefined) {
+        const key = queryKey(q)
+        const ids = products.map(p => p.id)
+        hitsChanged = !same(data.queries[key]?.ids, ids)
+        data.queries[key] = { ids, at: now }
+      }
       saveSoon()
-      if (changed.length) for (const fn of listeners) fn(changed)
+      notify(changed)
+      if (changed.length || hitsChanged) for (const fn of watchers) fn()
     },
     subscribe: fn => {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
     },
+    watch: fn => {
+      watchers.add(fn)
+      return () => { watchers.delete(fn) }
+    },
+    exportData: (maxProducts, maxQueries) => {
+      const newest = <T extends { at: number }>(map: Record<string, T>) =>
+        Object.entries(map).sort((a, b) => b[1].at - a[1].at)
+      const products = Object.fromEntries(newest(data.products).slice(0, maxProducts))
+      const queries = Object.fromEntries(newest(data.queries)
+        .filter(([, v]) => v.ids.every(id => products[String(id)]))
+        .slice(0, maxQueries))
+      return { products, queries }
+    },
+    merge: other => {
+      if (!other?.products || !other.queries) return
+      const changed: P[] = []
+      for (const [key, theirs] of Object.entries(other.products)) {
+        const mine = data.products[key]
+        if (mine && mine.at >= theirs.at) continue
+        if (!mine || !same(mine.p, theirs.p)) changed.push(theirs.p)
+        data.products[key] = theirs
+      }
+      for (const [key, theirs] of Object.entries(other.queries)) {
+        const mine = data.queries[key]
+        if (!mine || mine.at < theirs.at) data.queries[key] = theirs
+      }
+      saveSoon()
+      notify(changed)
+    },
   }
+  registry.set(opts.name, index as unknown as ProductIndex<IndexedProduct>)
+  for (const fn of registryListeners) fn(opts.name, index as unknown as ProductIndex<IndexedProduct>)
+  return index
 }
 
 // ── Call queue ─────────────────────────────────────────────────────────────

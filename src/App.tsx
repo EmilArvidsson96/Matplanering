@@ -19,6 +19,7 @@ import FeedbackWidget from './components/feedback/FeedbackWidget'
 import { useGameTracker } from './hooks/useGameTracker'
 import { useAutoDishImages } from './hooks/useAutoDishImages'
 import { useGameStore } from './store/gameStore'
+import { startProductSync } from './store/productSync'
 
 export default function App() {
   const { authed, login, logout } = usePinAuth()
@@ -40,6 +41,11 @@ export default function App() {
     if (!authed || dataLoaded) return
     loadInitialData().then(() => setDataLoaded(true))
   }, [authed, dataLoaded])
+
+  // Share the store product index with the household's other devices
+  useEffect(() => {
+    if (authed) startProductSync()
+  }, [authed])
 
   // Load the active week whenever it changes
   useEffect(() => {

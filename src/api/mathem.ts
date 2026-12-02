@@ -73,7 +73,7 @@ function toProduct(a: RawProduct): MathemProduct {
 // of ids (see productIndex.ts). Lookups answer from the index at once and then
 // ask Mathem again in the background, so prices stay current without waiting.
 
-const index = createProductIndex<MathemProduct>({ storageKey: 'matplan.mathem.index.v1', migrate: migrateV3 })
+const index = createProductIndex<MathemProduct>({ name: 'mathem', storageKey: 'matplan.mathem.index.v1', migrate: migrateV3 })
 const calls = createCallQueue(4)
 /** Don't ask Mathem again about something it answered this recently. */
 const REFRESH_AFTER = 15 * 60_000

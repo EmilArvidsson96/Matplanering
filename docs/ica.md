@@ -42,7 +42,9 @@ butikens adress på ica.se.
   i prioritetsordning: först sökningar som saknas i indexet, sedan uppdatering
   av indexerade, dyraste raden först. En sökning frågas inte om förrän den är
   12 h gammal (Workern cachar svaren lika länge). Nya priser skrivs över på
-  veckans rader (`src/store/priceRefresh.ts`).
+  veckans rader (`src/store/priceRefresh.ts`). Indexet delas mellan enheter
+  via matplanering-data som `products/ica-<butik>.json`, på samma sätt som
+  Mathems (se `src/store/productSync.ts`).
 
 ## ICA-inköpslistan (ICA-appen)
 

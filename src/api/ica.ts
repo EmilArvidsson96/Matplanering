@@ -83,7 +83,7 @@ function migrateLegacy(store: string): IndexData<IcaProduct> | undefined {
 function icaIndex(store: string): ProductIndex<IcaProduct> {
   let index = indexes.get(store)
   if (!index) {
-    index = createProductIndex<IcaProduct>({ storageKey: `matplan.ica.index.v1.${store}`, migrate: () => migrateLegacy(store) })
+    index = createProductIndex<IcaProduct>({ name: `ica-${store}`, storageKey: `matplan.ica.index.v1.${store}`, migrate: () => migrateLegacy(store) })
     indexes.set(store, index)
   }
   return index

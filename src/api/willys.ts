@@ -98,7 +98,7 @@ export function toProduct(r: RawProduct): StoreProduct {
 // list of codes (see productIndex.ts). Lookups answer from the index at once
 // and then ask Willys again in the background.
 
-const index = createProductIndex<StoreProduct>({ storageKey: 'matplan.willys.index.v1', migrate: migrateV1 })
+const index = createProductIndex<StoreProduct>({ name: 'willys', storageKey: 'matplan.willys.index.v1', migrate: migrateV1 })
 const calls = createCallQueue(3)
 /** Don't ask Willys again about something it answered this recently. */
 const REFRESH_AFTER = 15 * 60_000

@@ -23,6 +23,10 @@ veckan" card, and the chosen store's cart is filled with the bookmarklet.
   15 minutes per search). Calls run three at a time, unindexed searches first,
   then the most expensive row first. New prices are written onto the week's
   rows (`src/store/priceRefresh.ts`).
+- The index is shared between devices as `products/willys.json` in
+  matplanering-data (`src/store/productSync.ts`): read and merged at start,
+  saved only when this device has new or changed products, at most every
+  10 minutes.
 
 ## Matching
 
