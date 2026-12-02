@@ -25,9 +25,11 @@ import RemovedSection from './RemovedSection'
 import { useMathemJob, packsFor } from '../../store/mathemStore'
 import { ingredientKey, shoppingName, listKey, detailsFor, mergeDetails } from '../../utils/productMatch'
 import { guessAtHome, stockLevel, usageFraction } from '../../utils/stock'
-import { markAtHome, removeItem, recordStockUsage } from '../../store/shoppingActions'
+import { markAtHome, removeItem, recordStockUsage, unskipPatch } from '../../store/shoppingActions'
+import { wanted } from '../../utils/productMatch'
 import { batch } from '../../store/undoStore'
 import { useMinWidth } from '../../hooks/useDevice'
+import { feesOf, feeBreakdown } from '../../utils/storeFees'
 
 export default function ShoppingPage() {
   const store         = useWeekStore()
@@ -363,12 +365,26 @@ export default function ShoppingPage() {
     if (willysNeed && !willysJob.running) willysJob.start(week.id, items)
   }, [willysNeed, willysJob.running, week.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Rows the user added (or said "Köp" to) that the AI struck out as "finns nog hemma": put them back.
+  useEffect(() => {
+    const patches = Object.fromEntries(items
+      .filter(i => !i.isExcluded && !i.isPurchased && wanted(i))
+      .map(i => [i.id, unskipPatch(i)] as const)
+      .filter((e): e is [string, Partial<ShoppingItem>] => !!e[1]))
+    if (Object.keys(patches).length) store.patchShoppingItems(week.id, patches)
+  }, [items]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const activeItems = items.filter(i => !i.isExcluded)
   const purchasedCount = activeItems.filter(i => i.isPurchased).length
   const progressPct = activeItems.length ? Math.round((purchasedCount / activeItems.length) * 100) : 0
 
   const waitingIds = useMemo(() => new Set(guesses.map(g => g.item.id)), [guesses])
-  const cmp = useMemo(() => compareStores(items, waitingIds, icaStore.id), [items, waitingIds, icaStore.id])
+  const withFees = !!settings.compareWithFees
+  const cmp = useMemo(
+    () => compareStores(items, waitingIds, icaStore.id,
+      withFees ? (s, total) => feeBreakdown(feesOf(settings, s), total).total : undefined),
+    [items, waitingIds, icaStore.id, withFees, settings],
+  )
   // The household's pick, else the cheapest store, else ICA.
   const shop: ShopId = settings.preferredShop ?? cmp.cheapest ?? 'ica'
   const icaRunning = icaJob.running && icaJob.weekId === week.id
@@ -505,7 +521,12 @@ export default function ShoppingPage() {
                     onDelete={() => removeItem(item)}
                     onUpdate={(p) => store.updateShoppingItem(item.id, p)}
                     mathemOpen={editingId === item.id}
-                    onMathemToggle={() => setEditingId(id => id === item.id ? null : item.id)}
+                    onMathemToggle={() => {
+                      // Editing a row's products means shopping here: don't let the
+                      // "cheapest" store switch under the user while they edit.
+                      if (!settings.preferredShop) updateSettings({ preferredShop: shop })
+                      setEditingId(id => id === item.id ? null : item.id)
+                    }}
                     inlineEditor={!wide}
                   />
                 ))}

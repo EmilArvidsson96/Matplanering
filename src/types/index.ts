@@ -174,16 +174,24 @@ export interface IcaSnapshot {
   url?: string
 }
 
-export interface IcaSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+/** One more product bought for the same row, e.g. a second flavour. */
+export interface ExtraProduct<P> {
+  product: P
+  quantity: number
+}
+
+export interface IcaSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason' | 'extras'> {
   product: IcaSnapshot | null
+  extras?: ExtraProduct<IcaSnapshot>[]
   /** ICA store number the price is from. */
   store: string
 }
 
 export type WillysSnapshot = IcaSnapshot
 
-export interface WillysSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+export interface WillysSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason' | 'extras'> {
   product: WillysSnapshot | null
+  extras?: ExtraProduct<WillysSnapshot>[]
 }
 
 /** What we keep about a Mathem product on a shopping row (price = last seen). */
@@ -201,7 +209,10 @@ export interface MathemSuggestion {
   quantity: number
   /** Put in the cart. False = skip (not a product, not found, or the user said no). */
   include: boolean
-  source?: 'preference' | 'ai' | 'search' | 'manual'
+  /** More products for the same row (several kinds of the same thing), each with its own quantity. */
+  extras?: ExtraProduct<MathemSnapshot>[]
+  /** manual = the user picked it; match = matched to the product chosen in another store. */
+  source?: 'preference' | 'ai' | 'search' | 'manual' | 'match'
   /** Search query whose (locally cached) hits are the alternatives. */
   query: string
   note?: string
@@ -267,6 +278,10 @@ export interface AppSettings {
   icaStore?: { id: string; name: string }
   /** Store the "Fyll korg" button uses by default (last one used). */
   preferredShop?: ShopId
+  /** Delivery, picking and other fees per store, set by the household (defaults are estimates). */
+  storeFees?: Partial<Record<ShopId, StoreFees>>
+  /** Compare stores with fees included. */
+  compareWithFees?: boolean
   /** Things bought in a big pack and only when they run out, by ingredient key. */
   stockItems?: Record<string, StockItem>
   /** Ingredient keys where the user said no to "Gör till förrådsvara?". */
@@ -296,6 +311,17 @@ export interface StockItem {
 }
 
 export type ShopId = 'mathem' | 'ica' | 'willys'
+
+/** What a store charges on top of the products, in kr per order. */
+export interface StoreFees {
+  delivery: number
+  /** Plockavgift. */
+  picking: number
+  /** Other service fees (bag fee, small-order fee …). */
+  other: number
+  /** Free delivery from this cart total (kr), if the store has that. */
+  freeDeliveryOver?: number
+}
 
 export interface ShoppingRules {
   lactoseFree: boolean     // always lactose-free where a lactose-free variant exists

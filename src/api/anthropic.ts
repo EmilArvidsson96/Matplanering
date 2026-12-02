@@ -768,6 +768,8 @@ export interface ProductMatchInput {
   details?: string[]
   /** Product the household picked last time, if any. */
   current?: number
+  /** The user added the row or said "Köp": never skip it as something you have at home. */
+  wanted?: boolean
   candidates: Array<{ id: number; name: string; packSize: string; price: number; onSale: boolean; offer?: string; tags: string[] }>
 }
 
@@ -833,7 +835,9 @@ Välj den kandidat som bäst motsvarar varan och räkna ut hur många förpackni
 - Om varan har "current" (hushållets tidigare val) ska du behålla det som productId, utom när det bryter mot en huvudregel nedan. Då väljer du en kandidat som följer regeln och förklarar kort i reason.
 - Huvudreglerna nedan går före pris och sökrankning.
 
-Sätt productId till null (och quantity 0) om varan är salt, peppar, vatten, matolja, vetemjöl eller liknande basvara som nästan alla har hemma, om raden inte är en vara, eller om ingen kandidat passar. Skriv då en kort reason.`
+Sätt productId till null (och quantity 0) om varan är salt, peppar, vatten, matolja, vetemjöl eller liknande basvara som nästan alla har hemma, om raden inte är en vara, eller om ingen kandidat passar. Skriv då en kort reason.
+
+Om varan har "wanted": true har hushållet själv lagt till den eller sagt att den ska köpas. Välj då alltid en produkt när någon kandidat passar, även för basvaror, och skriv aldrig att den nog finns hemma.`
 
 const OFFERS_TEXT = `
 
