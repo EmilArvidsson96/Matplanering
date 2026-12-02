@@ -17,6 +17,7 @@ import { rulesFor, ruleQueries, passesRules, rankCandidates, ruleMiss, type Appl
 import { lookupByKey } from '../utils/stock'
 import { loadAiMemory, recallMatch, rememberMatch, rememberedPacks, decisionOf } from './aiMemory'
 import { recordAiUsage } from './aiUsage'
+import { itemCost } from './priceRefresh'
 
 interface MathemJob {
   running: boolean
@@ -33,7 +34,6 @@ interface MathemJob {
 const tried = new Set<string>()
 
 const AI_CHUNK = 15
-const SEARCH_CONCURRENCY = 4
 
 export function snapshot(p: MathemProduct): MathemSnapshot {
   return { productId: p.id, name: p.name, packSize: p.packSize, imageUrl: p.imageUrl, price: p.price, onSale: p.onSale }
@@ -58,13 +58,6 @@ export function learnChoice(itemName: string, p: MathemSnapshot, countIt: boolea
     timesChosen: same ? prev.timesChosen + (countIt ? 1 : 0) : 1,
   }
   setProductPreferences({ [key]: pref })
-}
-
-async function mapLimit<T>(list: T[], limit: number, fn: (t: T) => Promise<void>) {
-  let i = 0
-  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
-    while (i < list.length) await fn(list[i++])
-  }))
 }
 
 export const useMathemJob = create<MathemJob>((set, get) => ({
@@ -94,6 +87,9 @@ export const useMathemJob = create<MathemJob>((set, get) => ({
  * not a product → stock item → earlier choice that follows the rules →
  * rule-aware search + local ranking → the AI's earlier choice (unless
  * refresh) → AI only for new ingredients.
+ * Every row starts at once: the product index answers what it has, and
+ * Mathem's queue (api/mathem.ts) asks for the rest, unindexed first, then
+ * the most expensive row first.
  */
 async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stats: { saved: number }) {
   await loadAiMemory()
@@ -162,7 +158,7 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
     if (m.productId != null) {
       const id = Number(m.productId)
       if (avoid.has(id)) return false
-      product = e.candidates.find(c => c.id === id) ?? (await getMathemProduct(id)) ?? undefined
+      product = e.candidates.find(c => c.id === id) ?? (await getMathemProduct(id, itemCost(e.item))) ?? undefined
       if (!product) return false
     }
     // A skip, or a pick that breaks a rule, holds only while no new candidate has turned up that could do better.
@@ -177,10 +173,11 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
     return true
   }
 
-  await mapLimit(items, SEARCH_CONCURRENCY, async item => {
+  await Promise.all(items.map(async item => {
     const query = searchQuery(item.name)
     if (isNotAProduct(item.name, item.amount, item.unit)) return skip(item, query, 'Inte en vara')
     try {
+      const cost = itemCost(item)
       const key = ingredientKey(item.name)
       const avoid = new Set(settings.productAvoid?.[key] ?? [])
       const rules = rulesFor(item.name, item.category, settings.shoppingRules)
@@ -188,20 +185,20 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
       // Stock items: always the big pack, one at a time.
       const stock = lookupByKey(item.name, settings.stockItems)?.[1]
       if (stock?.productId) {
-        const p = await getMathemProduct(stock.productId)
+        const p = await getMathemProduct(stock.productId, cost)
         if (p) return save({ [item.id]: { ...pick({ item, query, candidates: [p], rules }, p, 'preference'), quantity: 1, note: 'Förrådsvara' } })
       }
 
       const pref = findPreference(item.name, learned)
       const fixed = pref?.fixedQuantity
-      const current = pref && !avoid.has(Number(pref.productId)) ? (await getMathemProduct(Number(pref.productId))) ?? undefined : undefined
+      const current = pref && !avoid.has(Number(pref.productId)) ? (await getMathemProduct(Number(pref.productId), cost)) ?? undefined : undefined
 
       // A known choice that still follows the rules needs no search at all.
       if (current && passesRules(current, rules) && !settings.shoppingRules?.preferOffers) {
         return save({ [item.id]: pick({ item, query, candidates: [current], rules, fixed }, current, 'preference') })
       }
 
-      const lists = await Promise.all(ruleQueries(query, rules).map(q => searchMathem(q, 10).catch(() => [] as MathemProduct[])))
+      const lists = await Promise.all(ruleQueries(query, rules).map(q => searchMathem(q, 10, cost).catch(() => [] as MathemProduct[])))
       const seen = new Set<number>()
       let candidates = lists.flat().filter(c => !avoid.has(c.id) && !seen.has(c.id) && seen.add(c.id))
       if (current && !seen.has(current.id)) candidates = [current, ...candidates]
@@ -217,7 +214,7 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
       useMathemJob.setState({ error: e instanceof Error ? e.message : String(e) })
       useMathemJob.setState(s => { const p = new Set(s.pending); p.delete(item.id); return { pending: p } })
     }
-  })
+  }))
 
   if (forAi.length === 0) return
 

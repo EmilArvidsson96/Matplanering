@@ -2,3 +2,7 @@ node_modules
 dist
 .env.local
 .env*.local
+# Stray `tsc -p tsconfig.node.json` output. Vite loads vite.config.js before
+# vite.config.ts, so a leftover copy silently shadows the real config.
+/vite.config.js
+/vite.config.d.ts

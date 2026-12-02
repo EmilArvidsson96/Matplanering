@@ -18,6 +18,7 @@ import { lookupByKey } from '../utils/stock'
 import { packsFor } from './mathemStore'
 import { loadAiMemory, recallMatch, rememberMatch, rememberedPacks, decisionOf } from './aiMemory'
 import { recordAiUsage } from './aiUsage'
+import { itemCost } from './priceRefresh'
 
 interface WillysJob {
   running: boolean
@@ -31,7 +32,6 @@ interface WillysJob {
 }
 
 const AI_CHUNK = 15
-const SEARCH_CONCURRENCY = 3
 /** Rows tried this session, so the automatic start doesn't retry a failing row in a loop. */
 const tried = new Set<string>()
 
@@ -61,13 +61,6 @@ export function learnWillysChoice(itemName: string, p: WillysSnapshot, countIt: 
   setProductPreferences({ [key]: pref }, 'willys')
 }
 
-async function mapLimit<T>(list: T[], limit: number, fn: (t: T) => Promise<void>) {
-  let i = 0
-  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
-    while (i < list.length) await fn(list[i++])
-  }))
-}
-
 export const useWillysJob = create<WillysJob>((set, get) => ({
   running: false,
   weekId: null,
@@ -94,7 +87,10 @@ export const useWillysJob = create<WillysJob>((set, get) => ({
 /**
  * Per row, cheapest first: not a product → search (with rule words) →
  * earlier Willys choice that follows the rules → the AI's earlier choice
- * (unless refresh) → AI for new ingredients (if there is a key) → best hit by the rules.
+ * (unless refresh) → AI for new ingredients (if there is a key) → best hit by
+ * the rules. Every row starts at once: the product index answers what it has,
+ * and Willys' queue (api/willys.ts) asks for the rest, unindexed first, then
+ * the most expensive row first.
  */
 async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stats: { saved: number }) {
   await loadAiMemory()
@@ -157,13 +153,13 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
   }
 
   const forAi: Entry[] = []
-  await mapLimit(items, SEARCH_CONCURRENCY, async item => {
+  await Promise.all(items.map(async item => {
     const query = searchQuery(item.name)
     if (isNotAProduct(item.name, item.amount, item.unit)) return skip(item, query, 'Inte en vara')
     try {
       const s = useSettingsStore.getState().settings
       const rules = rulesFor(item.name, item.category, s.shoppingRules)
-      const lists = await Promise.all(ruleQueries(query, rules).map(q => searchWillys(q, 12)))
+      const lists = await Promise.all(ruleQueries(query, rules).map(q => searchWillys(q, 12, itemCost(item))))
       const seen = new Set<string>()
       const candidates = lists.flat().filter(c => !seen.has(c.id) && !!seen.add(c.id))
       if (candidates.length === 0) return skip(item, query, 'Finns inte hos Willys')
@@ -185,7 +181,7 @@ async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stat
         return { pending, error: e instanceof Error ? e.message : String(e) }
       })
     }
-  })
+  }))
 
   for (let i = 0; i < forAi.length; i += AI_CHUNK) {
     const chunk = forAi.slice(i, i + AI_CHUNK)

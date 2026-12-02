@@ -16,7 +16,17 @@ veckan" card, and the chosen store's cart is filled with the bookmarklet.
   piece using `averageWeight`, e.g. "Banan, ca 180 g".
 - Offers come from `potentialPromotions`: `GENERAL` ones count as offers
   ("2 för 30 kr"); `LOYALTY` ones need Willys Plus and are only shown as text.
-- Answers are cached in this browser for a day (`matplan.willys.searches.v1`).
+- Every product Willys returns goes into a product index in this browser
+  (`matplan.willys.index.v1`, see `src/api/productIndex.ts`): products by
+  code, searches as lists of codes. An indexed search is answered at once,
+  however old, and Willys is asked again in the background (at most every
+  15 minutes per search). Calls run three at a time, unindexed searches first,
+  then the most expensive row first. New prices are written onto the week's
+  rows (`src/store/priceRefresh.ts`).
+- The index is shared between devices as `products/willys.json` in
+  matplanering-data (`src/store/productSync.ts`): read and merged at start,
+  saved only when this device has new or changed products, at most every
+  10 minutes.
 
 ## Matching
 

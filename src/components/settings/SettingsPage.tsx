@@ -6,6 +6,7 @@ import ReceiptCalibration from './ReceiptCalibration'
 import ShoppingRulesSection from './ShoppingRulesSection'
 import AiUsageSection from './AiUsageSection'
 import { MATCH_TEST_MODELS, MODEL_LABEL } from '../../utils/modelTest'
+import { AboutVersion } from '../whatsnew/WhatsNew'
 
 export default function SettingsPage() {
   const { settings, update, addPantryItem, removePantryItem, addUnitConversion, removeUnitConversion, setRecipeSiteRule } = useSettingsStore()
@@ -299,7 +300,8 @@ export default function SettingsPage() {
       {/* Info */}
       <section className="card p-5">
         <h2 className="font-display text-lg font-bold text-ink mb-3">Om appen</h2>
-        <div className="space-y-1 text-sm text-ink-muted">
+        <AboutVersion />
+        <div className="space-y-1 text-sm text-ink-muted mt-3 pt-3 border-t border-line-soft">
           <p>Data sparas i GitHub-repot <code className="bg-line-soft px-1 rounded">EmilArvidsson96/matplanering-data</code>.</p>
           <p>Automatisk sparning sker 5 sekunder efter senaste ändring.</p>
         </div>

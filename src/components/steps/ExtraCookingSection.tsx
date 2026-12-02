@@ -76,6 +76,8 @@ export default function ExtraCookingSection() {
         ...(batch && batch > 0 ? { portions: batch } : {}),
       })
     }
+    // The recipe's ingredients may have changed: the shopping list follows.
+    store.syncShopping()
     setDishTarget(null)
   }
 
