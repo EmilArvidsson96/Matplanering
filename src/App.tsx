@@ -1,6 +1,6 @@
 import StockPage from './components/shopping/StockPage'
 import { useEffect, useState } from 'react'
-import { HashRouter, Routes, Route } from 'react-router-dom'
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { usePinAuth } from './hooks/usePinAuth'
 import { useAutoSave, loadInitialData } from './hooks/useAutoSave'
 import { useWeekLoader } from './hooks/useWeekLoader'
@@ -17,6 +17,7 @@ import GamePanel from './components/game/GamePanel'
 import GameOverlay from './components/game/GameOverlay'
 import FeedbackWidget from './components/feedback/FeedbackWidget'
 import { useGameTracker } from './hooks/useGameTracker'
+import { useAutoDishImages } from './hooks/useAutoDishImages'
 import { useGameStore } from './store/gameStore'
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
   const activeWeekId = useWeekStore(s => s.activeWeekId)
   const gameMode = useGameStore(s => s.data.gameMode)
   useGameTracker()
+  useAutoDishImages(authed && dataLoaded)
 
   useEffect(() => {
     document.body.classList.toggle('game-mode', gameMode)
@@ -62,6 +64,8 @@ export default function App() {
             <Route path="inst"      element={<SettingsPage />} />
             <Route path="spel"      element={<GamePanel />} />
             <Route path="forrad"    element={<StockPage />} />
+            {/* Mobile renders its "Mer" menu in AppShell; desktop has it all in the sidebar */}
+            <Route path="mer"       element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
         <FeedbackWidget />

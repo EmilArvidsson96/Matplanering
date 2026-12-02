@@ -764,6 +764,8 @@ export interface ProductMatchInput {
   name: string
   amount: string
   unit: string
+  /** What the recipe or the household actually wrote, when it says more than the name. */
+  details?: string[]
   /** Product the household picked last time, if any. */
   current?: number
   candidates: Array<{ id: number; name: string; packSize: string; price: number; onSale: boolean; offer?: string; tags: string[] }>
@@ -823,6 +825,7 @@ function rulesText(settings: AppSettings): string {
 const MATCH_SYSTEM = `Du hjälper ett svenskt hushåll att handla mat online (Mathem eller ICA). För varje vara på inköpslistan får du mängd, enhet och produktkandidater från butikens sök (id, namn, förpackningsstorlek, pris, om den är på extrapris, och butikens etiketter som "Lactose free", "Från Sverige", "Ekologisk", samt eventuellt erbjudande som "3 för 56 kr").
 
 Välj den kandidat som bäst motsvarar varan och räkna ut hur många förpackningar som behövs för att täcka mängden (minst 1). Tänk på:
+- Namnet är varan i sin enklaste form. Har varan "details" är det vad receptet eller hushållet skrev. Följ det som säger vilken produkt det ska vara (märke, ekologisk, laktosfri, fetthalt, storlek), men inte tillagning som "hackad" eller "rumsvarm".
 - Välj rätt sorts produkt, inte bara det som rankas högst (t.ex. "gul lök" ska vara lök, inte läsk; "fryst majs" ska vara fryst).
 - Föredra vanliga basprodukter i lagom förpackning.
 - Mängder som "0 st" eller små mängder kryddor (msk, tsk, krm) betyder en förpackning.
@@ -883,7 +886,8 @@ export async function matchProductsWithAi(
       productId: valid ? m.productId : null,
       quantity: valid ? Math.max(1, Math.round(m.quantity) || 1) : 0,
       saleAlternativeId: valid ? alt : null,
-      reason: m.reason,
+      // The AI sometimes cites candidate numbers ("(id 1)", "kandidat 2"), which mean nothing to the user.
+      reason: m.reason?.replace(/\s*\((?:id|kandidat)\s*\d+(?:\s*,[^)]*)?\)/gi, '').replace(/\s+/g, ' ').trim(),
     }]
   })
 }

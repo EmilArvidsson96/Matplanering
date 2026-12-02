@@ -68,6 +68,23 @@ export interface Dish {
   /** AI results saved on the recipe so they survive reloads and other devices. */
   ai?: DishAiData
   yieldUnit?: string          // what the recipe yields, e.g. "bullar", "limpor"; empty = portioner
+  /** Picture chosen by the user. Wins over `autoImage`. */
+  imageUrl?: string
+  /** Picture found automatically (recipe page or image search). */
+  autoImage?: DishAutoImage
+}
+
+export interface DishAutoImage {
+  /** Empty when nothing good was found (retried after a while). */
+  url: string
+  source?: 'recipe' | 'search'
+  /** Page the picture comes from. */
+  pageUrl?: string
+  /** Other pictures that passed the checks, best first — offered in the editor. */
+  alternatives?: string[]
+  /** Name + link it was found for; a change triggers a new search. */
+  key: string
+  at: string   // ISO date
 }
 
 export interface RecipeImprovement {
@@ -134,6 +151,14 @@ export interface ShoppingItem {
   unit: string
   category: ShoppingCategory
   isAutoAdded: boolean
+  /**
+   * The texts this row was made from when they say more than the name
+   * ("färsk hackad koriander", "Arla eko mellanmjölk 1,5 %"). The name is the
+   * simple form the stores are searched for; these keep the details.
+   */
+  details?: string[]
+  /** Also wanted by hand: the row stays when no recipe needs it any more. */
+  manual?: boolean
   dishIds: string[]   // dishes this item came from (multiple if merged)
   isPurchased: boolean
   isExcluded: boolean
@@ -144,8 +169,38 @@ export interface ShoppingItem {
   deletedAt?: string
   /** Answered "Köp" to "Har du redan hemma?". */
   homeAnswer?: 'buy'
-  /** Suggested Mathem product (fetched on demand, saved with the week). */
+  /** Suggested Mathem product (fetched in the background, saved with the week). */
   mathem?: MathemSuggestion
+  /** Suggested ICA Handla product in the chosen ICA store (same idea as mathem). */
+  ica?: IcaSuggestion
+  /** Suggested Willys product (same idea as mathem; Willys prices are the same in every store online). */
+  willys?: WillysSuggestion
+}
+
+/** What we keep about an ICA Handla or Willys product on a shopping row (price = last seen). */
+export interface IcaSnapshot {
+  /** ICA: product UUID. Willys: product code, e.g. "101895177_ST" (both used by the cart). */
+  productId: string
+  name: string
+  packSize: string
+  imageUrl?: string
+  price: number
+  onSale: boolean
+  /** e.g. "3 för 56 kr". */
+  offer?: string
+  url?: string
+}
+
+export interface IcaSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+  product: IcaSnapshot | null
+  /** ICA store number the price is from. */
+  store: string
+}
+
+export type WillysSnapshot = IcaSnapshot
+
+export interface WillysSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+  product: WillysSnapshot | null
 }
 
 /** What we keep about a Mathem product on a shopping row (price = last seen). */
@@ -217,6 +272,8 @@ export interface AppSettings {
   productPreferences?: Record<string, ProductPreference>
   /** Same as productPreferences, for ICA Handla. */
   icaProductPreferences?: Record<string, ProductPreference>
+  /** Same as productPreferences, for Willys. */
+  willysProductPreferences?: Record<string, ProductPreference>
   /** Main rules for picking store products. */
   shoppingRules?: ShoppingRules
   /** Extra free-text household rules for picking products. */
@@ -255,7 +312,7 @@ export interface StockItem {
   neverAsk?: boolean
 }
 
-export type ShopId = 'mathem' | 'ica'
+export type ShopId = 'mathem' | 'ica' | 'willys'
 
 export interface ShoppingRules {
   lactoseFree: boolean     // always lactose-free where a lactose-free variant exists
@@ -267,7 +324,7 @@ export interface ShoppingRules {
 /** A store product the household has chosen for an ingredient before. */
 export interface ProductPreference {
   store: ShopId
-  /** Mathem: numeric product id. ICA: product UUID. */
+  /** Mathem: numeric product id. ICA: product UUID. Willys: product code. */
   productId: number | string
   name: string        // product full name when chosen
   packSize: string    // e.g. "5 dl", "Sverige, 900 g"
