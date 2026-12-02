@@ -6,12 +6,12 @@
  * app, and the results are part of the week, so they survive reloads.
  */
 import { create } from 'zustand'
-import { useWeekStore } from './weekStore'
+import { useWeekStore, keepExtras } from './weekStore'
 import { useSettingsStore } from './settingsStore'
 import type { MathemSnapshot, MathemSuggestion, ProductPreference, ShoppingItem } from '../types'
 import { searchMathem, getMathemProduct, type MathemProduct } from '../api/mathem'
 import { matchProductsWithAi } from '../api/anthropic'
-import { ingredientKey, searchQuery, isNotAProduct, findPreference, estimatePacks } from '../utils/productMatch'
+import { ingredientKey, searchQuery, isNotAProduct, findPreference, estimatePacks, wanted } from '../utils/productMatch'
 import { rulesFor, ruleQueries, passesRules, rankCandidates, ruleMiss, type AppliedRules } from '../utils/productRules'
 import { lookupByKey } from '../utils/stock'
 
@@ -96,7 +96,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
   const save = (patches: Record<string, MathemSuggestion>) => {
     useWeekStore.getState().patchShoppingItems(
       weekId,
-      Object.fromEntries(Object.entries(patches).map(([id, mathem]) => [id, { mathem }])),
+      Object.fromEntries(Object.entries(patches).map(([id, mathem]) => [id, { mathem: keepExtras(weekId, id, 'mathem', mathem) }])),
     )
     useMathemJob.setState(s => {
       const pending = new Set(s.pending)
@@ -180,7 +180,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
   await Promise.all(chunks.map(async chunk => {
     try {
       const matches = await matchProductsWithAi(chunk.map(({ item, candidates, current, rules }) => ({
-        itemId: item.id, name: item.name, details: item.details, amount: item.amount, unit: item.unit,
+        itemId: item.id, name: item.name, details: item.details, amount: item.amount, unit: item.unit, wanted: wanted(item) || undefined,
         current: current?.id,
         candidates: rankCandidates(candidates, rules).slice(0, 8)
           .map(c => ({ id: c.id, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, tags: c.tags })),
@@ -192,6 +192,8 @@ async function run(weekId: string, items: ShoppingItem[]) {
         const m = byId.get(item.id)
         if (!m) { local(entry); continue }
         const product = m.productId != null ? candidates.find(c => c.id === m.productId) : undefined
+        // A row the user wants is never skipped: fall back to the best hit by the rules.
+        if (!product && wanted(item)) { local(entry); continue }
         if (!product) {
           patches[item.id] = { ...pick(entry, current ?? candidates[0], 'ai', {}, 1), include: false, note: m.reason || 'AI föreslår att hoppa över' }
           continue

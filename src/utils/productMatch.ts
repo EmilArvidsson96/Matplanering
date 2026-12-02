@@ -1,6 +1,6 @@
 /** Helpers for turning shopping-list rows into store products. */
 
-import type { ProductPreference } from '../types'
+import type { ProductPreference, ShoppingItem } from '../types'
 import seed from '../data/mathemSeed.json'
 
 /**
@@ -127,6 +127,14 @@ export function isNotAProduct(name: string, amount: string, unit: string): boole
   if (n.split(/\s+/).length > 7) return true          // a sentence, not an ingredient
   if (/\btillagad|\btillagat|\brester\b/.test(n)) return true
   return !amount && !unit && /^(av|till|och|med)\b/.test(n)
+}
+
+/**
+ * The user typed the row in (on its own or merged into a recipe row, `manual`)
+ * or answered "Köp": it's meant to be bought, never skipped as "finns hemma".
+ */
+export function wanted(item: Pick<ShoppingItem, 'isAutoAdded' | 'manual' | 'homeAnswer'>): boolean {
+  return !item.isAutoAdded || !!item.manual || item.homeAnswer === 'buy'
 }
 
 const SEED: Record<string, ProductPreference> = Object.fromEntries(

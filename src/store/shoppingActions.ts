@@ -49,10 +49,29 @@ export function markAtHome(item: ShoppingItem, opts: { silent?: boolean; fromQue
   if (!opts.silent) notify(`${item.name}: har hemma`)
 }
 
+type Skippable = { include: boolean; product: unknown; source?: string; quantity: number; note?: string }
+function unskip<T extends Skippable>(s: T | undefined): T | undefined {
+  return s && !s.include && s.product && s.source === 'ai' ? { ...s, include: true, quantity: Math.max(1, s.quantity), note: undefined } : s
+}
+
+/**
+ * Store suggestions the AI struck out ("finns nog hemma") on a row the user
+ * wants: put back in the cart. Null when there's nothing to change. Rows the
+ * user unticked themselves have source 'manual', so they stay out.
+ */
+export function unskipPatch(item: ShoppingItem): Partial<ShoppingItem> | null {
+  const patch: Partial<ShoppingItem> = {}
+  const m = unskip(item.mathem), i = unskip(item.ica), w = unskip(item.willys)
+  if (m !== item.mathem) patch.mathem = m
+  if (i !== item.ica) patch.ica = i
+  if (w !== item.willys) patch.willys = w
+  return Object.keys(patch).length ? patch : null
+}
+
 /** "Köp" in "Har du redan hemma?": keep it on the list. Stock items count as a new pack. */
 export function answerBuy(item: ShoppingItem, opts: { silent?: boolean } = {}) {
   batch(() => {
-    const patch: Partial<ShoppingItem> = { homeAnswer: 'buy' }
+    const patch: Partial<ShoppingItem> = { homeAnswer: 'buy', ...unskipPatch(item) }
     const stock = lookupByKey(item.name, settings().stockItems)
     if (stock) {
       const s = stock[1]
