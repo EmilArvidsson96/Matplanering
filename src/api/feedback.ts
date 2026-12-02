@@ -8,6 +8,8 @@ const REPORT_ENDPOINT = 'https://matplanering-report.emil-arvidsson.workers.dev'
 export type FeedbackType = 'bug' | 'idea'
 
 export interface FeedbackContext {
+  /** "2026.12.2 (15dfa84)" */
+  appVersion: string
   page: string
   path: string
   device: 'desktop' | 'mobile'

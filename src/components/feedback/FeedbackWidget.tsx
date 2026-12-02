@@ -8,6 +8,7 @@ import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useGameStore } from '../../store/gameStore'
 import { getRecentLogs } from '../../utils/clientLog'
+import { FULL_VERSION } from '../../data/appInfo'
 import { submitFeedback } from '../../api/feedback'
 import type { FeedbackType } from '../../api/feedback'
 
@@ -60,6 +61,7 @@ export default function FeedbackWidget() {
         title,
         description,
         context: {
+          appVersion: FULL_VERSION,
           page: PAGE_LABELS[location.pathname] ?? location.pathname,
           path: location.pathname,
           device: isDesktop ? 'desktop' : 'mobile',
