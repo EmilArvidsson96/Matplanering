@@ -85,6 +85,8 @@ export interface DishAutoImage {
   /** Name + link it was found for; a change triggers a new search. */
   key: string
   at: string   // ISO date
+  /** Search version it was made with (missing = 1), see AUTO_IMAGE_VERSION. */
+  v?: number
 }
 
 export interface RecipeImprovement {
