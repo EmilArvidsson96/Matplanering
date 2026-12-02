@@ -158,7 +158,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
         const list = top.get(e.item.id)!
         const cur = e.current ? list.findIndex(c => c.id === e.current!.id) + 1 : 0
         return {
-          itemId: e.item.id, name: e.item.name, amount: e.item.amount, unit: e.item.unit,
+          itemId: e.item.id, name: e.item.name, details: e.item.details, amount: e.item.amount, unit: e.item.unit,
           current: cur || undefined,
           candidates: list.map((c, n) => ({ id: n + 1, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, offer: c.offer, tags: c.tags })),
         }
