@@ -297,3 +297,17 @@ export function activeWeek(store: WeekStore): WeekPlan {
   const id = store.activeWeekId
   return store.weeks[id] ?? createEmptyWeek(id, 2)
 }
+
+/**
+ * A new store suggestion for a row, keeping the extra products the user put
+ * on it (a background refresh only replaces the main product).
+ */
+export function keepExtras<T extends { product: unknown; extras?: unknown }>(
+  weekId: string, itemId: string, field: 'mathem' | 'ica' | 'willys', next: T,
+): T {
+  if (!next.product || next.extras) return next
+  const row = useWeekStore.getState().weeks[weekId]?.shoppingList.find(i => i.id === itemId)
+  const prev = row?.[field]
+  if (!prev?.extras || (field === 'ica' && row?.ica?.store !== (next as { store?: string }).store)) return next
+  return { ...next, extras: prev.extras }
+}

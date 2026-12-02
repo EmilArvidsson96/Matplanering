@@ -17,11 +17,13 @@ import { useLibraryStore } from './libraryStore'
 import { useSettingsStore } from './settingsStore'
 import { componentCookPortions, isExtraMeal } from '../utils/weekUtils'
 import { categoryFor } from '../data/categories'
-import { ingredientKey, estimatePacks, findPreference } from '../utils/productMatch'
+import { ingredientKey, listKey, shoppingName, mergeDetails, estimatePacks, findPreference } from '../utils/productMatch'
 import { toGrams, formatGrams } from '../utils/unitConversions'
 import { lookupByKey, stockLevel, usageFraction } from '../utils/stock'
 
 interface Need extends ShoppingSource {
+  /** The simple form that goes on the list ("färsk hackad koriander" → "koriander"). */
+  simple: string
   key: string
   category: ShoppingCategory
   pantry: boolean
@@ -58,12 +60,15 @@ function needsOf(meals: PlannedMeal[], dishes: Dish[], settings: AppSettings): N
       for (const ing of dish.ingredients) {
         const name = ing.name.trim()
         if (!name) continue
+        // The list holds the ingredient in its simplest form, which is also what the stores are searched for.
+        const simple = shoppingName(name)
         const amount = Number.isFinite(ing.amount) ? ing.amount * portions / (ing.portionsBase || 1) : 0
         needs.push({
           mealId: meal.id, dishId: dish.id, name, amount: Math.round(amount * 100) / 100, unit: ing.unit ?? '',
-          key: ingredientKey(name),
-          category: categoryFor(name, ing.category, settings.categoryOverrides),
-          pantry: pantry.has(name.toLowerCase()),
+          simple,
+          key: listKey(name),
+          category: categoryFor(simple, ing.category, settings.categoryOverrides),
+          pantry: pantry.has(name.toLowerCase()) || pantry.has(simple.toLowerCase()),
         })
       }
     }
@@ -76,9 +81,12 @@ const toSource = ({ mealId, dishId, name, amount, unit }: Need): ShoppingSource 
 const signature = (sources: ShoppingSource[]) =>
   sources.map(s => `${s.mealId}|${s.dishId}|${s.name}|${s.amount}|${s.unit}`).sort().join('\n')
 
-/** The ingredient keys a row stands for: its own name and every recipe ingredient in it. */
+/**
+ * The keys a row stands for: its own name and every recipe ingredient in it
+ * (rows saved before names were simplified match through their simple form).
+ */
 function keysOf(row: ShoppingItem): Set<string> {
-  return new Set([ingredientKey(row.name), ...(row.sources ?? []).map(s => ingredientKey(s.name))])
+  return new Set([listKey(row.name), ingredientKey(row.name), ...(row.sources ?? []).map(s => listKey(s.name))])
 }
 
 /** Of the rows with the right key, the one whose amount this need can be added to. */
@@ -144,6 +152,8 @@ function updateRow(r: ShoppingItem, needs: Need[], settings: AppSettings): Shopp
   }
   if (same) return row
   Object.assign(row, combine(needs, settings.unitConversions))
+  // The recipes' own wording; what was added by hand (merged in earlier) stays too.
+  row.details = mergeDetails(row.name, needs.map(n => n.name), r.manual ? r.details : undefined)
   const fixed = findPreference(row.name, settings.productPreferences)?.fixedQuantity != null
   row.mathem = repack(row.mathem, row, fixed)
   row.ica = repack(row.ica, row, fixed)
@@ -153,9 +163,11 @@ function updateRow(r: ShoppingItem, needs: Need[], settings: AppSettings): Shopp
 
 function newRow(group: Need[], conv: UnitConversion[]): ShoppingItem {
   const pantry = group.some(n => n.pantry)
+  const name = group.reduce((a, b) => (b.simple.length < a.simple.length ? b : a)).simple
   return {
     id: uuid(),
-    name: group.reduce((a, b) => (b.name.length < a.name.length ? b : a)).name,
+    name,
+    details: mergeDetails(name, group.map(n => n.name)),
     ...combine(group, conv),
     category: group[0].category,
     isAutoAdded: true,
@@ -190,7 +202,12 @@ export function syncShoppingRows(plan: WeekPlan, dishes: Dish[], settings: AppSe
     if (!r.isAutoAdded) { next.push(r); continue }
     const needs = held.get(r.id)
     if (needs) { next.push(updateRow(r, needs, settings)); continue }
-    // No meal needs it now. A stock item that ran out stays: it's bought anyway.
+    // No meal needs it now. Also wanted by hand: it stays, as a hand-added row.
+    if (r.manual) {
+      next.push({ ...r, amount: '', unit: '', isAutoAdded: false, manual: undefined, dishIds: [], sources: undefined })
+      continue
+    }
+    // A stock item that ran out stays too: it's bought anyway.
     if (isOut(settings.stockItems?.[ingredientKey(r.name)])) {
       next.push(r.sources?.length ? { ...r, sources: [], dishIds: [], amount: '', unit: '' } : r)
     }

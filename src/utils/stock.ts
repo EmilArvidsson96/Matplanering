@@ -4,7 +4,7 @@
  */
 import { parseISO, getISOWeek } from 'date-fns'
 import type { AppSettings, ShoppingItem, StockItem, WeekPlan } from '../types'
-import { ingredientKey, packOverNeed, parsePack, toBase } from './productMatch'
+import { ingredientKey, packOverNeed, parsePack, toBase, wanted } from './productMatch'
 import { prevWeekId } from './weekUtils'
 import { subFor } from '../data/categories'
 
@@ -60,8 +60,19 @@ export function levelLabel(item: StockItem): string {
 
 // ── "Har du redan hemma?" ──────────────────────────────────────────────────
 
-// Matched at the end of a word, so compounds count too (olivolja, vetemjöl, sojasås).
-const LONG_LIFE = /(salt|peppar|olja|vinäger|ättika|ättiksprit|socker|mjöl|buljong|fond|soja|sås|senap|honung|sirap|kanel|kardemumma|spiskummin|paprikapulver|chili|curry|oregano|timjan|basilika, torkad|lagerblad|muskot|ingefära, mald|bakpulver|bikarbonat|vaniljsocker|jäst|ris|pasta|nudlar|gryn|flingor|tomatpuré|konserverad|krossade tomater)(\s|$)/
+// Things that keep for months and are used a little at a time. Matched at the
+// end of a word, so compounds count too (olivolja, vetemjöl, sojasås). Only
+// asked about when the recipe needs a small amount (see `smallAmount`): a
+// pantry staple used by the kilo or litre still has to be bought.
+const LONG_LIFE = /(salt|peppar|olja|vinäger|ättika|ättiksprit|socker|mjöl|buljong|buljongtärning|fond|soja|sojasås|fisksås|ostronsås|senap|honung|sirap|kanel|kardemumma|spiskummin|paprikapulver|chiliflakes|chilipulver|cayennepeppar|curry|currypulver|oregano|timjan|basilika torkad|lagerblad|muskot|gurkmeja|ingefära mald|bakpulver|bikarbonat|vaniljsocker|torrjäst|tomatpuré|tabasco|sriracha|worcestershiresås)(\s|$)/
+
+/** Spoon-sized or no amount at all: the amount a pantry jar easily covers. */
+function smallAmount(item: Pick<ShoppingItem, 'amount' | 'unit'>): boolean {
+  const unit = item.unit.trim().toLowerCase()
+  if (!item.amount.trim() || /^(msk|tsk|krm|nypa|nypor|efter smak|matsked|tesked)$/.test(unit)) return true
+  const base = toBase(item.amount, item.unit)
+  return !!base && base.kind !== 'count' && base.qty <= 50
+}
 
 export interface HomeGuess {
   item: ShoppingItem
@@ -70,7 +81,10 @@ export interface HomeGuess {
   stockKey?: string
 }
 
-/** Rows the household probably has at home, most likely first. */
+/**
+ * Rows the household probably has at home, most likely first. Only rows the
+ * recipes added: something the user typed in themselves is meant to be bought.
+ */
 export function guessAtHome(
   items: ShoppingItem[],
   settings: AppSettings,
@@ -83,8 +97,9 @@ export function guessAtHome(
 
   const guesses: HomeGuess[] = []
   for (const item of items) {
-    if (item.isPurchased || item.isExcluded || item.deletedAt || item.homeAnswer) continue
+    if (item.isPurchased || item.isExcluded || item.deletedAt || item.homeAnswer || wanted(item)) continue
     const options: Array<Omit<HomeGuess, 'item'>> = []
+    const key = ingredientKey(item.name)
 
     const stock = lookupByKey(item.name, settings.stockItems)
     if (stock) {
@@ -95,25 +110,34 @@ export function guessAtHome(
         : { score: 0.7, reason: 'Förrådsvara, snart slut. Har du kvar?', stockKey: stock[0] })
     }
 
-    const stats = settings.homeStats?.[ingredientKey(item.name)]
+    // The household's own answers win over the guesses below: something they
+    // usually buy isn't asked about again (förrådsvaror still are).
+    const stats = settings.homeStats?.[key]
+    const usuallyBuys = !!stats && stats.buy >= 2 && stats.buy >= stats.home
     if (stats && stats.home >= 2 && stats.home / (stats.home + stats.buy) >= 0.6) {
       options.push({ score: 0.85, reason: `Hemma ${stats.home} av ${stats.home + stats.buy} gånger` })
     }
 
-    const key = ingredientKey(item.name)
-    for (const w of earlier) {
-      const prev = w.shoppingList.find(p => p.isPurchased && !p.deletedAt && ingredientKey(p.name) === key && p.mathem?.product)
-      if (!prev) continue
-      const pack = prev.mathem!.product!.packSize
-      const over = packOverNeed(prev.amount, prev.unit, pack)
-      if (over != null && over >= 2) {
-        options.push({ score: 0.6, reason: `Köpt v.${getISOWeek(parseISO(w.id))} (${pack.replace(/^.*,\s*/, '')})` })
+    if (!usuallyBuys) {
+      // A big pack bought lately that should still have enough left for this week.
+      for (const w of earlier) {
+        const prev = w.shoppingList.find(p => p.isPurchased && !p.deletedAt && ingredientKey(p.name) === key && p.mathem?.product)
+        if (!prev) continue
+        const pack = prev.mathem!.product!.packSize
+        const over = packOverNeed(prev.amount, prev.unit, pack)
+        const now = packOverNeed(item.amount, item.unit, pack)
+        // Left after last time's use ≥ this week's need (in packs: 1 - 1/over ≥ 1/now).
+        if (over != null && over >= 3 && now != null && 1 - 1 / over >= 1 / now) {
+          options.push({ score: 0.6, reason: `Köpt v.${getISOWeek(parseISO(w.id))} (${pack.replace(/^.*,\s*/, '')})` })
+        }
         break
       }
-    }
 
-    if (/krydd/i.test(subFor(item.name))) options.push({ score: 0.5, reason: 'Krydda' })
-    else if (LONG_LIFE.test(key)) options.push({ score: 0.5, reason: 'Skafferivara' })
+      if (smallAmount(item)) {
+        if (/^(torra kryddor|kryddning)$/i.test(subFor(item.name))) options.push({ score: 0.55, reason: 'Krydda' })
+        else if (LONG_LIFE.test(key)) options.push({ score: 0.5, reason: 'Skafferivara, lite behövs' })
+      }
+    }
 
     const best = options.sort((a, b) => b.score - a.score)[0]
     if (best) guesses.push({ item, ...best })
