@@ -7,12 +7,16 @@ import { handleIca } from './cloudflare/recipe-proxy/worker.js'
 // ─── App version + "Nytt i appen", read from git at build time ──────────────
 // The version is the date of the commit being built (2026.12.2) plus its short
 // hash. The changelog is what landed on master: PR titles from merge commits and
-// commits pushed straight to master. The deploy job checks out full history for
-// this; without git (or history) the app just shows package.json's version.
+// commits pushed straight to master. Changes that only touch files the app never
+// ships (design prototype, docs, CI) are left out, as are ci:/chore:/… titles.
+// The deploy job checks out full history for this; without git (or history)
+// the app just shows package.json's version.
 // Shape must match AppInfo in src/data/appInfo.ts.
 
 const MAX_CHANGES = 40
 const SKIP_TYPES = new Set(['ci', 'chore', 'build', 'test', 'docs'])
+/** Files that never reach the app: a change touching only these is not news to its users. */
+const NON_APP_PATH = /^(design|docs|\.github|\.claude)\/|^\.gitignore$|\.md$/
 const PREFIX_TYPES = new Set([...SKIP_TYPES, 'feat', 'feature', 'fix', 'refactor', 'perf', 'style', 'ux', 'design', 'redesign'])
 
 function git(...args: string[]): string {
@@ -24,7 +28,9 @@ function git(...args: string[]): string {
 }
 
 /** One first-parent commit → a changelog line, or null when it is not worth showing. */
-function toChange(sha: string, date: string, subject: string, body: string) {
+function toChange(sha: string, date: string, subject: string, body: string, files: string[]) {
+  // No file list (old git, missing history): keep it rather than guess.
+  if (files.length > 0 && files.every(f => NON_APP_PATH.test(f))) return null
   let title = subject
   let pr: number | undefined
   const merge = subject.match(/^Merge pull request #(\d+) from /)
@@ -52,13 +58,19 @@ function toChange(sha: string, date: string, subject: string, body: string) {
 function readAppInfo() {
   const [commit = '', commitDate = ''] = git('log', '-1', '--format=%h%x1f%cI').split('\x1f')
   const pkgVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).version
-  const changes = git('log', '--first-parent', '-n', '150', '--format=%h%x1f%cI%x1f%s%x1f%b%x1e', 'HEAD')
+  // Each record: hash, date, subject, body, then the files it changed (merges
+  // compared with the previous master, so a PR's whole diff).
+  const changes = git(
+    'log', '--first-parent', '--diff-merges=first-parent', '--name-only', '-n', '150',
+    '--format=%x1e%h%x1f%cI%x1f%s%x1f%b%x1f', 'HEAD',
+  )
     .split('\x1e')
     .map(record => record.trim())
     .filter(Boolean)
     .map(record => {
-      const [sha, date, subject, body = ''] = record.split('\x1f')
-      return toChange(sha, date, subject, body)
+      const [sha, date, subject, body = '', fileList = ''] = record.split('\x1f')
+      const files = fileList.split('\n').map(f => f.trim()).filter(Boolean)
+      return toChange(sha, date, subject, body, files)
     })
     .filter(<T,>(c: T | null): c is T => c !== null)
     .slice(0, MAX_CHANGES)
