@@ -3,7 +3,7 @@
  * settings (learning). Each one is a single undo step and most show a
  * toast with "Ångra".
  */
-import type { ShoppingItem, StockItem } from '../types'
+import type { PlannedMeal, ShoppingItem, StockItem } from '../types'
 import { useWeekStore } from './weekStore'
 import { useSettingsStore } from './settingsStore'
 import { batch, notify } from './undoStore'
@@ -90,6 +90,12 @@ export function removeItem(item: ShoppingItem) {
 export function restoreItem(item: ShoppingItem) {
   week().restoreShoppingItem(item.id)
   notify(`${item.name}: tillbaka på listan`)
+}
+
+/** Take a meal's ingredients off the shopping list, or put them back. */
+export function setMealShopping(meal: PlannedMeal, shop: boolean) {
+  week().updateMeal(meal.id, { skipShopping: !shop })
+  notify(shop ? `${meal.name}: tillbaka på listan` : `${meal.name}: handlas inte`)
 }
 
 export type BuyMode = 'recipe' | 'stock' | 'pantry'
@@ -212,27 +218,4 @@ export function addStock(name: string) {
   const n = name.trim()
   if (!n) return
   setStock(ingredientKey(n), newStockItem(n, week().activeWeekId))
-}
-
-/** Record this week's planned use of each stock item (idempotent per week). */
-export function recordStockUsage(weekId: string, items: ShoppingItem[], usageFor: (row: ShoppingItem, s: StockItem) => number) {
-  const stocks = settings().stockItems
-  if (!stocks) return
-  const totals: Record<string, number> = {}
-  for (const row of items) {
-    const hit = lookupByKey(row.name, stocks)
-    if (!hit) continue
-    const f = usageFor(row, hit[1])
-    const prev = totals[hit[0]] ?? 0
-    totals[hit[0]] = prev < 0 || !Number.isFinite(f) ? -1 : prev + f
-  }
-  const next = { ...stocks }
-  let changed = false
-  for (const [key, s] of Object.entries(stocks)) {
-    const used = totals[key] ?? 0
-    if ((s.usage?.[weekId] ?? 0) === used) continue
-    next[key] = { ...s, usage: { ...s.usage, [weekId]: used } }
-    changed = true
-  }
-  if (changed) updateSettings({ stockItems: next })
 }

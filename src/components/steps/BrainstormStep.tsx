@@ -44,6 +44,8 @@ export default function BrainstormStep() {
     if (dishTarget && !dishTarget.dish && dishTarget.componentId) {
       store.updateMealComponent(dishTarget.mealId, dishTarget.componentId, { dishId: savedId })
     }
+    // The recipe's ingredients may have changed: the shopping list follows.
+    store.syncShopping()
     setDishTarget(null)
   }
 
