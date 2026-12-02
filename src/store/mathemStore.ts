@@ -180,7 +180,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
   await Promise.all(chunks.map(async chunk => {
     try {
       const matches = await matchProductsWithAi(chunk.map(({ item, candidates, current, rules }) => ({
-        itemId: item.id, name: item.name, amount: item.amount, unit: item.unit,
+        itemId: item.id, name: item.name, details: item.details, amount: item.amount, unit: item.unit,
         current: current?.id,
         candidates: rankCandidates(candidates, rules).slice(0, 8)
           .map(c => ({ id: c.id, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, tags: c.tags })),

@@ -134,6 +134,14 @@ export interface ShoppingItem {
   unit: string
   category: ShoppingCategory
   isAutoAdded: boolean
+  /**
+   * The texts this row was made from when they say more than the name
+   * ("färsk hackad koriander", "Arla eko mellanmjölk 1,5 %"). The name is the
+   * simple form the stores are searched for; these keep the details.
+   */
+  details?: string[]
+  /** Also wanted by hand: the row stays when no recipe needs it any more. */
+  manual?: boolean
   dishIds: string[]   // dishes this item came from (multiple if merged)
   isPurchased: boolean
   isExcluded: boolean

@@ -5,7 +5,7 @@ import { useWeekStore, activeWeek } from '../../store/weekStore'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import type { ShoppingItem, ShoppingCategory } from '../../types'
-import { mergeExactDuplicates, computeMergeSuggestions, computeMergedAmount } from '../../utils/ingredientMerge'
+import { mergeExactDuplicates, computeMergeSuggestions, computeMergedAmount, mergedExtras } from '../../utils/ingredientMerge'
 import type { MergeSuggestion } from '../../utils/ingredientMerge'
 import { cleanupShoppingList } from '../../api/anthropic'
 import { componentCookPortions, isExtraMeal, formatWeekParts } from '../../utils/weekUtils'
@@ -23,7 +23,7 @@ import AtHomeSection from './AtHomeSection'
 import { AnimatedDiv } from '../common/Animated'
 import RemovedSection from './RemovedSection'
 import { useMathemJob, packsFor } from '../../store/mathemStore'
-import { ingredientKey } from '../../utils/productMatch'
+import { ingredientKey, shoppingName, listKey, detailsFor, mergeDetails } from '../../utils/productMatch'
 import { guessAtHome, stockLevel, usageFraction } from '../../utils/stock'
 import { markAtHome, removeItem, recordStockUsage } from '../../store/shoppingActions'
 import { batch } from '../../store/undoStore'
@@ -38,6 +38,8 @@ export default function ShoppingPage() {
   const [newItem, setNewItem] = useState('')
   const [newCat, setNewCat]   = useState<ShoppingCategory>('övrigt')
   const [newCatTouched, setNewCatTouched] = useState(false)
+  /** A typed row that's already on the list: waiting for "slå ihop" or "lägg till separat". */
+  const [pendingAdd, setPendingAdd] = useState<{ text: string; existingId: string } | null>(null)
   const [showPurchased, setShowPurchased] = useState(false)
   const [aiResult, setAiResult]   = useState<AiCleanupResult | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
@@ -73,10 +75,13 @@ export default function ShoppingPage() {
         const effectivePortions = componentCookPortions(comp, meal)
 
         for (const ing of dish.ingredients) {
-          if (pantry.has(ing.name.toLowerCase())) {
+          // The list holds the ingredient in its simplest form ("färsk hackad koriander" → "koriander"),
+          // which is also what the stores are searched for.
+          const name = shoppingName(ing.name)
+          if (pantry.has(ing.name.toLowerCase()) || pantry.has(name.toLowerCase())) {
             // Shown under Borttagna ("Alltid hemma") so it can be brought back for one week.
-            if (!pantrySkipped.has(ing.name.toLowerCase())) pantrySkipped.set(ing.name.toLowerCase(), {
-              id: uuid(), name: ing.name, amount: '', unit: '', category: ing.category, isAutoAdded: true,
+            if (!pantrySkipped.has(name.toLowerCase())) pantrySkipped.set(name.toLowerCase(), {
+              id: uuid(), name, details: mergeDetails(name, [ing.name]), amount: '', unit: '', category: ing.category, isAutoAdded: true,
               dishIds: [comp.dishId], isPurchased: false, isExcluded: true, excludedReason: 'pantry',
             })
             continue
@@ -84,10 +89,11 @@ export default function ShoppingPage() {
           const scale = effectivePortions / (ing.portionsBase || 1)
           raw.push({
             id: uuid(),
-            name: ing.name,
+            name,
+            details: mergeDetails(name, [ing.name]),
             amount: (ing.amount * scale).toFixed(1).replace(/\.0$/, ''),
             unit: ing.unit,
-            category: categoryFor(ing.name, ing.category, settings.categoryOverrides),
+            category: categoryFor(name, ing.category, settings.categoryOverrides),
             isAutoAdded: true,
             dishIds: [comp.dishId],
             isPurchased: false,
@@ -97,13 +103,16 @@ export default function ShoppingPage() {
       }
     }
 
-    // Keep answers and store suggestions for ingredients that are still on the list.
+    // Keep answers and store suggestions for ingredients that are still on the list
+    // (rows saved before names were simplified match through their simple form).
     const previous = new Map(
-      items.filter(i => i.isAutoAdded && i.excludedReason !== 'pantry').map(i => [ingredientKey(i.name), i]),
+      items.filter(i => i.isAutoAdded && i.excludedReason !== 'pantry').map(i => [listKey(i.name), i]),
     )
+    const matched = new Set<ShoppingItem>()
     const rebuilt: ShoppingItem[] = mergeExactDuplicates(raw, settings.unitConversions).map(item => {
-      const prev = previous.get(ingredientKey(item.name))
+      const prev = previous.get(listKey(item.name))
       if (!prev) return item
+      matched.add(prev)
       const m = prev.mathem
       const ica = prev.ica
       const w = prev.willys
@@ -112,11 +121,19 @@ export default function ShoppingPage() {
         isPurchased: prev.isPurchased,
         isExcluded: prev.isExcluded, excludedReason: prev.excludedReason, excludedAt: prev.excludedAt,
         homeAnswer: prev.homeAnswer,
+        // What was added by hand to this row (merged in earlier) stays with it.
+        ...(prev.manual ? { manual: true, details: mergeDetails(item.name, item.details, prev.details) } : {}),
         mathem: m?.product ? { ...m, quantity: m.note === 'Förrådsvara' ? m.quantity : packsFor(item, m.product.packSize, m.quantity) } : m,
         ica: ica?.product ? { ...ica, quantity: ica.note === 'Förrådsvara' ? ica.quantity : packsFor(item, ica.product.packSize, ica.quantity) } : ica,
         willys: w?.product ? { ...w, quantity: w.note === 'Förrådsvara' ? w.quantity : packsFor(item, w.product.packSize, w.quantity) } : w,
       }
     })
+
+    // A row that was also wanted by hand stays when no recipe needs it any more.
+    for (const prev of previous.values()) {
+      if (!prev.manual || matched.has(prev)) continue
+      rebuilt.push({ ...prev, amount: '', unit: '', isAutoAdded: false, manual: undefined, dishIds: [] })
+    }
 
     // Stock items marked as out go on the list even when no recipe needs them.
     const keys = new Set(rebuilt.map(i => ingredientKey(i.name)))
@@ -136,13 +153,53 @@ export default function ShoppingPage() {
     })
   }
 
+  /**
+   * A row typed by hand goes on the list in its simple form ("Arla eko
+   * mellanmjölk 1,5 %" → "arla mellanmjölk 1,5 %"), with what was typed kept
+   * as a detail. When the same thing is already on the list, ask first.
+   */
   function addManual() {
-    if (!newItem.trim()) return
+    const text = newItem.trim()
+    if (!text) return
+    const key = listKey(text)
+    const existing = items.find(i => !i.isExcluded && !i.isPurchased && listKey(i.name) === key)
+    if (existing && pendingAdd?.text !== text) { setPendingAdd({ text, existingId: existing.id }); return }
+    addSeparately(text)
+  }
+
+  function addSeparately(text: string) {
+    const name = shoppingName(text)
     store.addShoppingItem({
-      name: newItem.trim(), amount: '', unit: '', category: newCat,
+      name, details: detailsFor(text, name).length ? detailsFor(text, name) : undefined,
+      amount: '', unit: '', category: newCat,
       isAutoAdded: false, dishIds: [], isPurchased: false, isExcluded: false,
     })
-    if (newCatTouched) setCategoryOverride(newItem.trim(), newCat)
+    if (newCatTouched) setCategoryOverride(name, newCat)
+    // "Lägg till separat" counts as an answer: don't suggest merging these again this week.
+    if (pendingAdd) store.dismissMergeSuggestion(listKey(text))
+    resetAdd()
+  }
+
+  function mergeIntoExisting(text: string, existing: ShoppingItem) {
+    const details = mergeDetails(existing.name, existing.details, detailsFor(text, existing.name))
+    const patch: Partial<ShoppingItem> = {
+      details,
+      manual: existing.isAutoAdded ? true : existing.manual,
+      homeAnswer: existing.homeAnswer ?? 'buy',
+    }
+    if ((details?.length ?? 0) > (existing.details?.length ?? 0)) {
+      // The typed text may name another product ("Arla eko mellanmjölk"): a fresh row
+      // (new id) without store picks, so every store matches it again.
+      const { id: _id, mathem: _m, ica: _i, willys: _w, ...rest } = existing
+      store.replaceShoppingItems([existing.id], { ...rest, ...patch })
+    } else {
+      store.updateShoppingItem(existing.id, patch)
+    }
+    resetAdd()
+  }
+
+  function resetAdd() {
+    setPendingAdd(null)
     setNewItem('')
     setNewCat('övrigt')
     setNewCatTouched(false)
@@ -176,12 +233,18 @@ export default function ShoppingPage() {
     }
 
     // Replace the items with the merged one (keep category from first item)
+    // A recipe row merged with one typed by hand stays a recipe row (so "Uppdatera från recept"
+    // keeps it in step), remembering the hand-typed part in details and `manual`.
+    const auto = suggestion.items.some(i => i.isAutoAdded)
+    const extras = mergedExtras(suggestion.suggestedName, suggestion.items)
     store.replaceShoppingItems(suggestion.items.map(i => i.id), {
       name: suggestion.suggestedName,
+      ...extras,
+      manual: auto ? extras.manual : undefined,
       amount: mergedAmount,
       unit: mergedUnit,
       category: suggestion.items[0].category,
-      isAutoAdded: suggestion.items[0].isAutoAdded,
+      isAutoAdded: auto,
       dishIds: [...new Set(suggestion.items.flatMap(i => i.dishIds ?? []))],
       isPurchased: false,
       isExcluded: false,
@@ -210,12 +273,16 @@ export default function ShoppingPage() {
     if (mergeItems.length < 2) return
 
     const { amount, unit } = computeMergedAmount(mergeItems, settings.unitConversions)
+    const auto = mergeItems.some(i => i.isAutoAdded)
+    const extras = mergedExtras(merge.name, mergeItems)
     store.replaceShoppingItems(mergeItems.map(i => i.id), {
       name: merge.name,
+      ...extras,
+      manual: auto ? extras.manual : undefined,
       amount,
       unit,
       category: merge.category,
-      isAutoAdded: mergeItems[0].isAutoAdded,
+      isAutoAdded: auto,
       dishIds: [...new Set(mergeItems.flatMap(i => i.dishIds ?? []))],
       isPurchased: false,
       isExcluded: false,
@@ -456,7 +523,43 @@ export default function ShoppingPage() {
       {!wide && <RemovedSection items={allItems} />}
 
       {/* Add item — sticks above the tab bar on mobile so it stays in thumb reach */}
-      <div className="sticky bottom-28 md:bottom-6 z-10">
+      <div className="sticky bottom-28 md:bottom-6 z-10 space-y-2">
+        {pendingAdd && (() => {
+          const existing = items.find(i => i.id === pendingAdd.existingId)
+          if (!existing) return null
+          const from = existing.isAutoAdded
+            ? (existing.dishIds ?? []).map(id => dishNameById.get(id)).filter(Boolean).join(', ')
+            : ''
+          return (
+            <div role="alertdialog" aria-label="Finns redan på listan" className="bg-amber-50 border border-amber-200 rounded-3xl px-4 py-3 space-y-2 shadow-[0_8px_24px_rgba(21,23,26,0.10)]">
+              <p className="text-sm text-amber-900">
+                <span className="font-semibold">{existing.name}</span>
+                {(existing.amount || existing.unit) && <span> ({existing.amount} {existing.unit})</span>}
+                {' '}finns redan på listan{from ? ` från ${from}` : ''}. Slå ihop med »{pendingAdd.text}«?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => mergeIntoExisting(pendingAdd.text, existing)}
+                  className="text-xs bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-medium"
+                >
+                  Slå ihop
+                </button>
+                <button
+                  onClick={() => addSeparately(pendingAdd.text)}
+                  className="text-xs border border-amber-300 text-amber-800 hover:bg-amber-100 px-3 py-1.5 rounded-lg"
+                >
+                  Lägg till som egen rad
+                </button>
+                <button
+                  onClick={() => setPendingAdd(null)}
+                  className="text-xs text-amber-800 hover:underline px-2 py-1.5"
+                >
+                  Avbryt
+                </button>
+              </div>
+            </div>
+          )
+        })()}
         <div className="bg-white rounded-full shadow-[0_8px_24px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5 pl-4 flex items-center gap-2">
           <Plus className="w-[18px] h-[18px] text-ink-muted shrink-0" />
           <input
@@ -466,6 +569,7 @@ export default function ShoppingPage() {
             value={newItem}
             onChange={e => {
               setNewItem(e.target.value)
+              setPendingAdd(null)
               if (!newCatTouched) setNewCat(categoryFor(e.target.value, 'övrigt', settings.categoryOverrides))
             }}
             onKeyDown={e => e.key === 'Enter' && addManual()}
@@ -538,6 +642,8 @@ function MergeSuggestionsPanel({
                     {(item.amount || item.unit) && (
                       <span className="text-ink-faint ml-1">({item.amount} {item.unit})</span>
                     )}
+                    {!item.isAutoAdded && <span className="text-ink-faint ml-1">· tillagd för hand</span>}
+                    {item.details?.length ? <span className="text-ink-faint ml-1">· {item.details.join(', ')}</span> : null}
                   </span>
                 ))}
                 {s.suggestedAmount && (
@@ -754,6 +860,11 @@ function ShoppingItemRow({
               </span>
             )}
           </span>
+          {item.details?.length && !item.isPurchased ? (
+            <span className="block text-[12px] leading-snug text-ink-muted mt-0.5 truncate" title={item.details.join(' · ')}>
+              {item.details.join(' · ')}
+            </span>
+          ) : null}
           {recipeNames.length > 0 && !item.isPurchased && (
             <span className="flex flex-wrap gap-1 mt-1">
               {recipeNames.map(name => (
