@@ -9,6 +9,8 @@
  * ICA's pages via the bookmarklet in shops.ts.
  */
 
+import { createProductIndex, queryKey, type IndexData, type ProductIndex } from './productIndex'
+
 const PROD_WORKER = 'https://matplanering-recipe-proxy.emil-arvidsson.workers.dev/ica'
 export const ICA_HANDLA = 'https://handlaprivatkund.ica.se'
 export const DEFAULT_ICA_STORE = { id: '1003415', name: 'Maxi ICA Stormarknad Häggvik' }
@@ -44,64 +46,100 @@ async function getJson<T>(path: string): Promise<T> {
   return data
 }
 
-// ── Local cache: every answer is kept for a few days, so a query reaches ICA
-// at most once per store and period, however often the cart is opened. ──
+// ── Product index (this browser), one per ICA store since prices differ ──
+//
+// Every product ICA returns is indexed by id, and every search as its list of
+// ids (see productIndex.ts). Lookups answer from the index however old it is;
+// the background fetch in icaPrefetch asks ICA again, slowly, in priority order.
 
-const CACHE_KEY = 'matplanering-ica-search-v1'
-const CACHE_DAYS = 3
-type CacheEntry = { at: number; products: IcaProduct[] }
-let memo: Record<string, CacheEntry> | null = null
+/** The Worker keeps ICA's answers for 12 h, so asking again sooner gives the same answer. */
+export const ICA_REFRESH_AFTER = 12 * 3600_000
+const LEGACY_KEY = 'matplanering-ica-search-v1'
+const indexes = new Map<string, ProductIndex<IcaProduct>>()
 
-function cache(): Record<string, CacheEntry> {
-  if (memo) return memo
-  try { memo = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') } catch { memo = {} }
-  const cutoff = Date.now() - CACHE_DAYS * 864e5
-  for (const [k, v] of Object.entries(memo!)) if (v.at < cutoff) delete memo![k]
-  return memo!
+/** The cache before the index: product lists per "store|query", kept 3 days. */
+function migrateLegacy(store: string): IndexData<IcaProduct> | undefined {
+  try {
+    const old = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null') as Record<string, { at: number; products: IcaProduct[] }> | null
+    if (!old) return undefined
+    const data: IndexData<IcaProduct> = { products: {}, queries: {} }
+    let found = false
+    for (const [key, { at, products }] of Object.entries(old).sort((a, b) => a[1].at - b[1].at)) {
+      const cut = key.indexOf('|')
+      if (key.slice(0, cut) !== store) continue
+      found = true
+      for (const p of products) data.products[p.id] = { p, at }
+      data.queries[key.slice(cut + 1)] = { ids: products.map(p => p.id), at }
+      delete old[key]
+    }
+    if (Object.keys(old).length) localStorage.setItem(LEGACY_KEY, JSON.stringify(old))
+    else localStorage.removeItem(LEGACY_KEY)
+    return found ? data : undefined
+  } catch {
+    return undefined
+  }
 }
 
-function remember(key: string, products: IcaProduct[]) {
-  cache()[key] = { at: Date.now(), products }
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(memo)) } catch { /* full or blocked: memory only */ }
+function icaIndex(store: string): ProductIndex<IcaProduct> {
+  let index = indexes.get(store)
+  if (!index) {
+    index = createProductIndex<IcaProduct>({ name: `ica-${store}`, storageKey: `matplan.ica.index.v1.${store}`, migrate: () => migrateLegacy(store) })
+    indexes.set(store, index)
+  }
+  return index
 }
 
-const keyFor = (store: string, query: string) => `${store}|${query.trim().toLowerCase()}`
-
-/** Cached products for a query, or undefined if ICA hasn't been asked yet. */
+/** Indexed products for a query in one store (however old), or undefined if ICA hasn't been asked yet. */
 export function cachedIca(store: string, query: string): IcaProduct[] | undefined {
-  return cache()[keyFor(store, query)]?.products
+  return icaIndex(store).query(query)
+}
+
+/** When ICA last answered this query for this store (0 = never). */
+export function icaQueryAt(store: string, query: string): number {
+  return icaIndex(store).queryAt(query)
+}
+
+/** Called with this store's ICA products whose data changed (e.g. a new price). */
+export function onIcaUpdate(store: string, fn: (changed: IcaProduct[]) => void): () => void {
+  return icaIndex(store).subscribe(fn)
 }
 
 /**
- * Ask ICA about up to 10 queries in one call (they share one price lookup).
- * Answers are cached. Throws IcaRateLimited if ICA wants us to wait; queries
- * answered before that are still cached.
+ * Ask ICA about up to 10 queries in one call (they share one price lookup),
+ * indexed or not. Answers go into the index. Throws IcaRateLimited if ICA
+ * wants us to wait; queries answered before that are still indexed.
  */
 export async function icaBatch(store: string, queries: string[]): Promise<void> {
-  const qs = queries.filter(q => !cachedIca(store, q)).slice(0, 10)
+  const qs = [...new Set(queries.map(queryKey).filter(Boolean))].slice(0, 10)
   if (!qs.length) return
   const d = await getJson<{ results: Array<{ q: string; products?: IcaProduct[]; error?: string; rateLimited?: boolean }> }>(
-    `/batch?store=${store}&limit=8&${qs.map(q => `q=${encodeURIComponent(q.trim())}`).join('&')}`,
+    `/batch?store=${store}&limit=8&${qs.map(q => `q=${encodeURIComponent(q)}`).join('&')}`,
   )
   let limited = false
   for (const r of d.results ?? []) {
-    if (r.products) remember(keyFor(store, r.q), r.products)
+    if (r.products) icaIndex(store).put(r.products, r.q)
     else if (r.rateLimited) limited = true
   }
   if (limited) throw new IcaRateLimited()
 }
 
-/** Products for a query in one store, with that store's prices (cache first). */
+/**
+ * Products for a query in one store, with that store's prices: from the index
+ * when it has them, else straight from ICA (someone is waiting). Refreshing
+ * indexed answers is left to the slow background fetch (icaPrefetch).
+ */
 export async function searchIca(store: string, query: string, limit = 8): Promise<IcaProduct[]> {
   if (!cachedIca(store, query)) await icaBatch(store, [query])
   return (cachedIca(store, query) ?? []).filter(x => x.available).slice(0, limit)
 }
 
-/** Specific products (e.g. earlier choices) in one store. */
+/** Specific products (e.g. earlier choices) in one store. They're indexed too. */
 export async function icaProducts(store: string, ids: string[]): Promise<IcaProduct[]> {
   if (ids.length === 0) return []
   const d = await getJson<{ products: IcaProduct[] }>(`/products?store=${store}&ids=${ids.join(',')}`)
-  return d.products ?? []
+  const products = d.products ?? []
+  icaIndex(store).put(products)
+  return products
 }
 
 /** Bytes-safe base64 for JSON with å/ä/ö (read back by the bookmarklet). */

@@ -8,28 +8,17 @@ import { shortIcaName, STORE_BOOKMARKLET } from '../../api/shops'
 import { useMathemJob, learnChoice } from '../../store/mathemStore'
 import { useIcaJob, learnIcaChoice } from '../../store/icaJob'
 import { useWillysJob, learnWillysChoice } from '../../store/willysJob'
-import { useIcaPrefetch } from '../../store/icaPrefetch'
+import { useIcaPrefetch, missingCount } from '../../store/icaPrefetch'
 import { useSettingsStore } from '../../store/settingsStore'
 import { matchAllAcross } from '../../store/crossMatch'
+import { rowCost } from '../../store/priceRefresh'
 import { feesOf, feeBreakdown, hasOwnFees } from '../../utils/storeFees'
 import type { StoreFees } from '../../types'
 
-type Priced = {
-  include: boolean
-  quantity: number
-  product: { price: number } | null
-  extras?: Array<{ product: { price: number }; quantity: number }>
-}
+export { rowCost }
 
 /** Every store we compare, in the order they're shown. */
 export const SHOPS: ShopId[] = ['ica', 'willys', 'mathem']
-
-/** What a row costs in a store, or null when it isn't bought there. */
-export function rowCost(s: Priced | undefined): number | null {
-  if (!s?.include || !s.product || s.quantity <= 0 || !Number.isFinite(s.product.price)) return null
-  return s.product.price * s.quantity
-    + (s.extras ?? []).reduce((sum, x) => sum + (Number.isFinite(x.product.price) ? x.product.price * x.quantity : 0), 0)
-}
 
 export function icaFor(item: ShoppingItem, store: string) {
   return item.ica?.store === store ? item.ica : undefined
@@ -136,10 +125,11 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
 
   const mathemBusy = mathemJob.running && mathemJob.weekId === weekId
   const willysBusy = willysJob.running && willysJob.weekId === weekId
-  const icaFetching = prefetch.running && prefetch.store === icaStore.id
+  // Background refreshes of indexed prices don't count: only rows still waiting for ICA.
+  const icaFetching = prefetch.running && prefetch.store === icaStore.id && missingCount(prefetch) > 0
   const icaBusy = (icaJob.running && icaJob.weekId === weekId) || icaFetching
   const busy: Record<ShopId, boolean> = { ica: icaBusy, willys: willysBusy, mathem: mathemBusy }
-  const pausedAt = prefetch.pausedUntil
+  const pausedAt = prefetch.pausedUntil && icaFetching
     ? new Date(prefetch.pausedUntil).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
     : null
   const counted = (s: ShopId) => cmp.compared.includes(s) || cmp.compared.length < 2

@@ -10,6 +10,7 @@
  * See docs/willys.md.
  */
 import type { StoreProduct } from './shops'
+import { createProductIndex, createCallQueue, indexFirst, queryKey, type IndexData } from './productIndex'
 
 const PROD_PROXY = 'https://matplanering-recipe-proxy.emil-arvidsson.workers.dev/?url='
 export const WILLYS = 'https://www.willys.se'
@@ -91,61 +92,65 @@ export function toProduct(r: RawProduct): StoreProduct {
   }
 }
 
-// ── Local cache (this browser) ────────────────────────────────────────────
+// ── Product index (this browser) ─────────────────────────────────────────
+//
+// Every product Willys returns is indexed by code, and every search as its
+// list of codes (see productIndex.ts). Lookups answer from the index at once
+// and then ask Willys again in the background.
 
-const SEARCHES_KEY = 'matplan.willys.searches.v1'
-const SEARCH_TTL = 24 * 3600_000
-const MAX_SEARCHES = 600
+const index = createProductIndex<StoreProduct>({ name: 'willys', storageKey: 'matplan.willys.index.v1', migrate: migrateV1 })
+const calls = createCallQueue(3)
+/** Don't ask Willys again about something it answered this recently. */
+const REFRESH_AFTER = 15 * 60_000
 
-interface CachedSearch { products: StoreProduct[]; at: number }
-
-const searches: Record<string, CachedSearch> = (() => {
-  try { return JSON.parse(localStorage.getItem(SEARCHES_KEY) ?? '{}') } catch { return {} }
-})()
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-
-function persistSoon() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    const keys = Object.keys(searches)
-    if (keys.length > MAX_SEARCHES) {
-      keys.sort((a, b) => searches[a].at - searches[b].at)
-      for (const k of keys.slice(0, keys.length - MAX_SEARCHES)) delete searches[k]
+/** The cache before the index: whole product lists per search. */
+function migrateV1(): IndexData<StoreProduct> | undefined {
+  try {
+    const old = JSON.parse(localStorage.getItem('matplan.willys.searches.v1') ?? 'null') as Record<string, { products: StoreProduct[]; at: number }> | null
+    localStorage.removeItem('matplan.willys.searches.v1')
+    if (!old) return undefined
+    const data: IndexData<StoreProduct> = { products: {}, queries: {} }
+    for (const [q, { products, at }] of Object.entries(old).sort((a, b) => a[1].at - b[1].at)) {
+      for (const p of products) data.products[p.id] = { p, at }
+      data.queries[q] = { ids: products.map(p => p.id), at }
     }
-    try { localStorage.setItem(SEARCHES_KEY, JSON.stringify(searches)) } catch { /* only a speed-up */ }
-  }, 500)
-}
-
-const keyOf = (q: string) => q.trim().toLowerCase()
-
-/** Cached hits for a query, if fresh. */
-export function cachedWillys(query: string): StoreProduct[] | undefined {
-  const hit = searches[keyOf(query)]
-  return hit && Date.now() - hit.at < SEARCH_TTL ? hit.products : undefined
-}
-
-const inflight = new Map<string, Promise<StoreProduct[]>>()
-
-/** Products in stock for a query, in Willys' ranking order. Cached locally for a day. */
-export async function searchWillys(query: string, limit = 12): Promise<StoreProduct[]> {
-  const key = keyOf(query)
-  const hit = cachedWillys(key)
-  if (hit) return hit.slice(0, limit)
-  let p = inflight.get(key)
-  if (!p) {
-    p = (async () => {
-      const res = await fetch(apiUrl(`/search?q=${encodeURIComponent(key)}&size=20`), { headers: { accept: 'application/json' } })
-      if (!res.ok) throw new Error(`Willys-sök misslyckades (${res.status})`)
-      const data = await res.json() as { results?: RawProduct[] }
-      const list = (data.results ?? []).filter(r => r.online !== false && !r.outOfStock).map(toProduct)
-      searches[key] = { products: list, at: Date.now() }
-      persistSoon()
-      return list
-    })()
-    inflight.set(key, p)
-    p.finally(() => inflight.delete(key)).catch(() => {})
+    return data
+  } catch {
+    return undefined
   }
-  return (await p).slice(0, limit)
+}
+
+/** Indexed hits for a query, if any (however old). */
+export function cachedWillys(query: string): StoreProduct[] | undefined {
+  return index.query(query)
+}
+
+/** Called with Willys products whose data changed (e.g. a new price). */
+export const onWillysUpdate = index.subscribe
+
+async function fetchSearch(q: string): Promise<StoreProduct[]> {
+  const res = await fetch(apiUrl(`/search?q=${encodeURIComponent(q)}&size=20`), { headers: { accept: 'application/json' } })
+  if (!res.ok) throw new Error(`Willys-sök misslyckades (${res.status})`)
+  const data = await res.json() as { results?: RawProduct[] }
+  const list = (data.results ?? []).filter(r => r.online !== false && !r.outOfStock).map(toProduct)
+  index.put(list, q)
+  return list
+}
+
+/**
+ * Products in stock for a query, in Willys' ranking order. From the index
+ * when it has them (then refreshed in the background), else from Willys.
+ * `cost` (kr) is what the item costs, so expensive items are refreshed first.
+ */
+export async function searchWillys(query: string, limit = 12, cost?: number): Promise<StoreProduct[]> {
+  const q = queryKey(query)
+  const hit = index.query(q)
+  const list = await indexFirst(calls, {
+    key: `search:${q}`, hit, at: index.queryAt(q), refreshAfter: REFRESH_AFTER,
+    cost: cost ?? hit?.[0]?.price ?? 0,
+    fetch: () => fetchSearch(q),
+  })
+  return list.slice(0, limit)
 }
 
 // ── Cart hand-off ──────────────────────────────────────────────────────────

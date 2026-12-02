@@ -8,6 +8,8 @@
  * bookmarklet below (or Claude driving Chrome). See docs/mathem-cart.md.
  */
 
+import { createProductIndex, createCallQueue, indexFirst, queryKey, type IndexData } from './productIndex'
+
 const PROD_PROXY = 'https://matplanering-recipe-proxy.emil-arvidsson.workers.dev/?url='
 const MATHEM = 'https://www.mathem.se'
 
@@ -65,95 +67,60 @@ function toProduct(a: RawProduct): MathemProduct {
   }
 }
 
-// ── Local cache (this browser) ────────────────────────────────────────────
+// ── Product index (this browser) ─────────────────────────────────────────
 //
-// Products are kept by id (name, pack, image and tags rarely change; price
-// and extrapris are refreshed whenever a search returns the product again).
-// Search hits are kept as id lists for SEARCH_TTL, so reopening the page or
-// switching alternatives never refetches.
+// Every product Mathem returns is indexed by id, and every search as its list
+// of ids (see productIndex.ts). Lookups answer from the index at once and then
+// ask Mathem again in the background, so prices stay current without waiting.
 
-const PRODUCTS_KEY = 'matplan.mathem.products.v3'
-const SEARCHES_KEY = 'matplan.mathem.searches.v3'
-const SEARCH_TTL = 24 * 3600_000
-const MAX_PRODUCTS = 4000
-const MAX_SEARCHES = 600
+const index = createProductIndex<MathemProduct>({ name: 'mathem', storageKey: 'matplan.mathem.index.v1', migrate: migrateV3 })
+const calls = createCallQueue(4)
+/** Don't ask Mathem again about something it answered this recently. */
+const REFRESH_AFTER = 15 * 60_000
 
-type Stored<T> = Record<string, T>
-interface CachedProduct extends MathemProduct { seenAt: number }
-interface CachedSearch { ids: number[]; at: number }
-
-function readStore<T>(key: string): Stored<T> {
-  try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Stored<T> } catch { return {} }
+/** The cache before the index: products by id and searches as id lists. */
+function migrateV3(): IndexData<MathemProduct> | undefined {
+  try {
+    const products = JSON.parse(localStorage.getItem('matplan.mathem.products.v3') ?? 'null') as Record<string, MathemProduct & { seenAt: number }> | null
+    const searches = JSON.parse(localStorage.getItem('matplan.mathem.searches.v3') ?? 'null') as Record<string, { ids: number[]; at: number }> | null
+    localStorage.removeItem('matplan.mathem.products.v3')
+    localStorage.removeItem('matplan.mathem.searches.v3')
+    if (!products) return undefined
+    return {
+      products: Object.fromEntries(Object.entries(products).map(([id, { seenAt, ...p }]) => [id, { p, at: seenAt }])),
+      queries: searches ?? {},
+    }
+  } catch {
+    return undefined
+  }
 }
 
-const products: Stored<CachedProduct> = readStore(PRODUCTS_KEY)
-const searches: Stored<CachedSearch> = readStore(SEARCHES_KEY)
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-
-function prune<T>(map: Stored<T>, max: number, age: (t: T) => number) {
-  const keys = Object.keys(map)
-  if (keys.length <= max) return
-  keys.sort((a, b) => age(map[a]) - age(map[b]))
-  for (const k of keys.slice(0, keys.length - max)) delete map[k]
-}
-
-function persistSoon() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    prune(products, MAX_PRODUCTS, p => p.seenAt)
-    prune(searches, MAX_SEARCHES, s => s.at)
-    try {
-      localStorage.setItem(PRODUCTS_KEY, JSON.stringify(products))
-      localStorage.setItem(SEARCHES_KEY, JSON.stringify(searches))
-    } catch { /* storage full or blocked: the cache is only a speed-up */ }
-  }, 500)
-}
-
-function remember(list: MathemProduct[]) {
-  const now = Date.now()
-  for (const p of list) products[p.id] = { ...p, seenAt: now }
-  persistSoon()
-}
-
-/** A product we've seen in this browser, if any. */
+/** An indexed product, if any. */
 export function cachedProduct(id: number): MathemProduct | undefined {
-  return products[id]
+  return index.product(id)
 }
 
-const inflight = new Map<string, Promise<MathemProduct[]>>()
-
-/** Available products for a query, in Mathem's ranking order. Cached locally for a day. */
-export async function searchMathem(query: string, limit = 8): Promise<MathemProduct[]> {
-  const key = query.trim().toLowerCase()
-  const hit = searches[key]
-  if (hit && Date.now() - hit.at < SEARCH_TTL && hit.ids.every(id => products[id])) {
-    return hit.ids.slice(0, limit).map(id => products[id])
-  }
-
-  let p = inflight.get(key)
-  if (!p) {
-    p = (async () => {
-      const res = await fetch(apiUrl(`/api/v1/search/mixed/?q=${encodeURIComponent(key)}`), { headers: { accept: 'application/json' } })
-      if (!res.ok) throw new Error(`Mathem-sök misslyckades (${res.status})`)
-      const data = await res.json() as { items?: Array<{ type: string; attributes: RawProduct }> }
-      const list = (data.items ?? [])
-        .filter(i => i.type === 'product' && i.attributes.availability?.is_available !== false)
-        .map(i => toProduct(i.attributes))
-        .slice(0, 20)
-      remember(list)
-      searches[key] = { ids: list.map(x => x.id), at: Date.now() }
-      persistSoon()
-      return list
-    })()
-    inflight.set(key, p)
-    p.finally(() => inflight.delete(key)).catch(() => {})
-  }
-  return (await p).slice(0, limit)
+/** Indexed hits for a query, if any. */
+export function cachedMathem(query: string, limit = 8): MathemProduct[] | undefined {
+  return index.query(query)?.slice(0, limit)
 }
 
-/** One product by id: from the local cache when we have it, else from Mathem. */
-export async function getMathemProduct(id: number): Promise<MathemProduct | null> {
-  if (products[id]) return products[id]
+/** Called with Mathem products whose data changed (e.g. a new price). */
+export const onMathemUpdate = index.subscribe
+
+async function fetchSearch(q: string): Promise<MathemProduct[]> {
+  const res = await fetch(apiUrl(`/api/v1/search/mixed/?q=${encodeURIComponent(q)}`), { headers: { accept: 'application/json' } })
+  if (!res.ok) throw new Error(`Mathem-sök misslyckades (${res.status})`)
+  const data = await res.json() as { items?: Array<{ type: string; attributes: RawProduct }> }
+  const list = (data.items ?? [])
+    .filter(i => i.type === 'product' && i.attributes.availability?.is_available !== false)
+    .map(i => toProduct(i.attributes))
+    .slice(0, 20)
+  index.put(list, q)
+  return list
+}
+
+async function fetchProduct(id: number): Promise<MathemProduct | null> {
   try {
     const res = await fetch(apiUrl(`/api/v1/products/${id}/`), { headers: { accept: 'application/json' } })
     if (!res.ok) return null
@@ -161,11 +128,37 @@ export async function getMathemProduct(id: number): Promise<MathemProduct | null
     const a = raw.full_name ? raw : raw.attributes
     if (!a?.id || !a.full_name) return null
     const p = toProduct(a)
-    remember([p])
+    index.put([p])
     return p
   } catch {
     return null
   }
+}
+
+/**
+ * Available products for a query, in Mathem's ranking order. From the index
+ * when it has them (then refreshed in the background), else from Mathem.
+ * `cost` (kr) is what the item costs, so expensive items are refreshed first.
+ */
+export async function searchMathem(query: string, limit = 8, cost?: number): Promise<MathemProduct[]> {
+  const q = queryKey(query)
+  const hit = index.query(q)
+  const list = await indexFirst(calls, {
+    key: `search:${q}`, hit, at: index.queryAt(q), refreshAfter: REFRESH_AFTER,
+    cost: cost ?? hit?.[0]?.price ?? 0,
+    fetch: () => fetchSearch(q),
+  })
+  return list.slice(0, limit)
+}
+
+/** One product by id: from the index when we have it (then refreshed in the background), else from Mathem. */
+export async function getMathemProduct(id: number, cost?: number): Promise<MathemProduct | null> {
+  const hit = index.product(id)
+  return indexFirst<MathemProduct | null>(calls, {
+    key: `product:${id}`, hit, at: index.productAt(id), refreshAfter: REFRESH_AFTER,
+    cost: cost ?? hit?.price ?? 0,
+    fetch: () => fetchProduct(id),
+  })
 }
 
 // ── Cart hand-off ──────────────────────────────────────────────────────────

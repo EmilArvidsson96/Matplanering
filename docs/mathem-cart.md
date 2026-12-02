@@ -166,11 +166,22 @@ Antalen valdes för hand utifrån mängd och förpackning, t.ex. vispgrädde 1 k
   eller "Har alltid hemma". Byten sparas direkt som inlärt val.
 - Kortet "Mathem" överst summerar och har "Fyll korgen på Mathem", "Kopiera
   till Claude", "Hämta för N nya" och "Hämta om alla".
-- **Lokal cache** i `localStorage` (`matplan.mathem.products.v2` och
-  `…searches.v2`): produkter per id (namn, förpackning, bild, märkning, pris)
-  och sökningar som id-listor i 24 h. Alternativen i redigeringsvyn hämtas
-  därför inte om. Tidigare val slås upp via `/api/v1/products/<id>/`
-  i stället för att söka på namnet.
+- **Produktindex** i `localStorage` (`matplan.mathem.index.v1`, se
+  `src/api/productIndex.ts`): varje produkt Mathem returnerar sparas per id
+  (namn, förpackning, bild, märkning, pris) och varje sökning som en id-lista.
+  En sökning eller produkt som finns i indexet svaras direkt, oavsett ålder,
+  och Mathem frågas sedan igen i bakgrunden (högst var 15:e minut per
+  sökning/produkt) så att indexet hålls aktuellt. Anropen går i kö, fyra åt
+  gången: först det som inte finns i indexet, sedan det dyraste först.
+  Tidigare val slås upp via `/api/v1/products/<id>/` i stället för att söka
+  på namnet. Nya priser skrivs över på veckans rader
+  (`src/store/priceRefresh.ts`).
+- **Delat mellan enheter:** indexet sparas också i matplanering-data som
+  `products/mathem.json` (`src/store/productSync.ts`). Filen läses i
+  bakgrunden när appen startar och slås ihop med det lokala indexet (nyaste
+  svaret per produkt vinner). Den sparas bara när enheten har nya eller
+  ändrade produkter, högst var 10:e minut, med de senaste ~1 500 produkterna
+  så att filen håller sig under GitHubs gräns på 1 MB.
 - "Uppdatera från recept" behåller förslaget för ingredienser som finns kvar
   och räknar om antalet förpackningar.
 - Extrapris = `discount.is_discounted` eller kampanjen "Extrapris".

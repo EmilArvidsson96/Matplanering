@@ -5,7 +5,9 @@
  *
  * Prices come from the slow background fetch in icaPrefetch (ICA's firewall
  * wants few calls), so rows are matched as their search answers arrive.
- * Matching itself makes no calls to ICA: it reads the cached answers.
+ * Matching itself makes no calls to ICA: it reads the product index, so rows
+ * ICA has answered before (however long ago) are matched at once, and the
+ * background fetch refreshes them afterwards, the most expensive row first.
  */
 import { create } from 'zustand'
 import { useWeekStore, keepExtras } from './weekStore'
@@ -19,6 +21,7 @@ import { ingredientKey, searchQuery, isNotAProduct, findPreference, wanted } fro
 import { rulesFor, passesRules, rankCandidates, ruleMiss, type AppliedRules } from '../utils/productRules'
 import { lookupByKey } from '../utils/stock'
 import { packsFor } from './mathemStore'
+import { itemCost, followIca } from './priceRefresh'
 
 interface IcaJob {
   running: boolean
@@ -62,7 +65,7 @@ export function learnIcaChoice(itemName: string, p: IcaSnapshot, countIt: boolea
   setProductPreferences({ [key]: pref }, 'ica')
 }
 
-/** Cached ICA products for a query, in this store's shape. */
+/** Indexed ICA products for a query, in this store's shape. */
 export function icaCandidates(store: string, query: string): StoreProduct[] | undefined {
   return cachedIca(store, query)?.filter(p => p.available).map(p => fromIca(store, p))
 }
@@ -102,6 +105,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
   const { settings } = useSettingsStore.getState()
   const hasAi = !!settings.anthropicApiKey?.trim()
   const matchedAt = new Date().toISOString()
+  followIca(store)
 
   const save = (patches: Record<string, IcaSuggestion>) => {
     useWeekStore.getState().patchShoppingItems(
@@ -186,13 +190,15 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
     else local(entry)
   }
 
-  // Not-a-product rows first, then the rest as ICA's answers arrive.
+  // Not-a-product rows first, then the rest as ICA's answers arrive. Every row
+  // is asked for: unindexed ones are fetched, indexed ones refreshed.
+  const want = (rows: ShoppingItem[]) => rows.map(i => ({ q: searchQuery(i.name), cost: itemCost(i) }))
   let waiting = items.filter(item => {
     const query = searchQuery(item.name)
     if (isNotAProduct(item.name, item.amount, item.unit)) { skip(item, query, 'Inte en vara'); return false }
     return true
   })
-  useIcaPrefetch.getState().want(store, waiting.map(i => searchQuery(i.name)))
+  useIcaPrefetch.getState().want(store, want(waiting))
 
   while (waiting.length) {
     const ready = waiting.filter(i => icaCandidates(store, searchQuery(i.name)))
@@ -207,7 +213,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
     const p = useIcaPrefetch.getState()
     if (p.store !== store || (!p.running && p.queue.length === 0)) {
       // The background fetch isn't working on these (another store, or it stopped): ask again.
-      p.want(store, waiting.map(i => searchQuery(i.name)))
+      p.want(store, want(waiting))
       if (!useIcaPrefetch.getState().running) break
     }
     await nextPrefetchChange()
