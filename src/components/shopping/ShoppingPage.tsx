@@ -1,14 +1,13 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { RefreshCw, Sparkles, CheckCheck, ShoppingCart, Plus, Check, Home, X } from 'lucide-react'
-import { v4 as uuid } from 'uuid'
 import { useWeekStore, activeWeek } from '../../store/weekStore'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import type { ShoppingItem, ShoppingCategory } from '../../types'
-import { mergeExactDuplicates, computeMergeSuggestions, computeMergedAmount, mergedExtras } from '../../utils/ingredientMerge'
+import type { ShoppingItem, ShoppingCategory, ShoppingSource } from '../../types'
+import { computeMergeSuggestions, computeMergedAmount, mergedExtras } from '../../utils/ingredientMerge'
 import type { MergeSuggestion } from '../../utils/ingredientMerge'
 import { cleanupShoppingList } from '../../api/anthropic'
-import { componentCookPortions, isExtraMeal, formatWeekParts } from '../../utils/weekUtils'
+import { formatWeekParts } from '../../utils/weekUtils'
 import type { AiCleanupResult } from '../../api/anthropic'
 import { DEFAULT_ICA_STORE } from '../../api/ica'
 import type { ShopId } from '../../types'
@@ -20,15 +19,15 @@ import StoreSuggestionLine, { StoreRowEditor, ICA_ADAPTER, WILLYS_ADAPTER } from
 import { useIcaJob, needsIca } from '../../store/icaJob'
 import { useWillysJob, needsWillys } from '../../store/willysJob'
 import AtHomeSection from './AtHomeSection'
+import MealsSection from './MealsSection'
 import { AnimatedDiv } from '../common/Animated'
 import RemovedSection from './RemovedSection'
-import { useMathemJob, packsFor } from '../../store/mathemStore'
+import { useMathemJob } from '../../store/mathemStore'
 import { refreshPrices } from '../../store/priceRefresh'
-import { ingredientKey, shoppingName, listKey, detailsFor, mergeDetails } from '../../utils/productMatch'
-import { guessAtHome, stockLevel, usageFraction } from '../../utils/stock'
-import { markAtHome, removeItem, recordStockUsage, unskipPatch } from '../../store/shoppingActions'
-import { wanted } from '../../utils/productMatch'
-import { batch } from '../../store/undoStore'
+import { shoppingName, listKey, detailsFor, mergeDetails, wanted } from '../../utils/productMatch'
+import { guessAtHome } from '../../utils/stock'
+import { markAtHome, removeItem, unskipPatch } from '../../store/shoppingActions'
+import { batch, notify } from '../../store/undoStore'
 import { useMinWidth } from '../../hooks/useDevice'
 import { feesOf, feeBreakdown } from '../../utils/storeFees'
 
@@ -83,99 +82,9 @@ export default function ShoppingPage() {
   const items = useMemo(() => allItems.filter(i => !i.deletedAt), [allItems])
   const dismissed = week.dismissedMergePairs ?? []
 
-  function rebuildAutoItems() {
-    const raw: ShoppingItem[] = []
-    const pantry = new Set(settings.pantryItems.map(p => p.toLowerCase()))
-    const pantrySkipped = new Map<string, ShoppingItem>()
-
-    for (const meal of week.meals) {
-      if (meal.isRemainder && !isExtraMeal(meal)) continue
-
-      for (const comp of meal.components) {
-        if (!comp.dishId) continue
-        const dish = dishes.find(d => d.id === comp.dishId)
-        if (!dish || dish.ingredients.length === 0) continue
-
-        // Includes extra portions for the freezer and baking batches
-        const effectivePortions = componentCookPortions(comp, meal)
-
-        for (const ing of dish.ingredients) {
-          // The list holds the ingredient in its simplest form ("färsk hackad koriander" → "koriander"),
-          // which is also what the stores are searched for.
-          const name = shoppingName(ing.name)
-          if (pantry.has(ing.name.toLowerCase()) || pantry.has(name.toLowerCase())) {
-            // Shown under Borttagna ("Alltid hemma") so it can be brought back for one week.
-            if (!pantrySkipped.has(name.toLowerCase())) pantrySkipped.set(name.toLowerCase(), {
-              id: uuid(), name, details: mergeDetails(name, [ing.name]), amount: '', unit: '', category: ing.category, isAutoAdded: true,
-              dishIds: [comp.dishId], isPurchased: false, isExcluded: true, excludedReason: 'pantry',
-            })
-            continue
-          }
-          const scale = effectivePortions / (ing.portionsBase || 1)
-          raw.push({
-            id: uuid(),
-            name,
-            details: mergeDetails(name, [ing.name]),
-            amount: (ing.amount * scale).toFixed(1).replace(/\.0$/, ''),
-            unit: ing.unit,
-            category: categoryFor(name, ing.category, settings.categoryOverrides),
-            isAutoAdded: true,
-            dishIds: [comp.dishId],
-            isPurchased: false,
-            isExcluded: false,
-          })
-        }
-      }
-    }
-
-    // Keep answers and store suggestions for ingredients that are still on the list
-    // (rows saved before names were simplified match through their simple form).
-    const previous = new Map(
-      items.filter(i => i.isAutoAdded && i.excludedReason !== 'pantry').map(i => [listKey(i.name), i]),
-    )
-    const matched = new Set<ShoppingItem>()
-    const rebuilt: ShoppingItem[] = mergeExactDuplicates(raw, settings.unitConversions).map(item => {
-      const prev = previous.get(listKey(item.name))
-      if (!prev) return item
-      matched.add(prev)
-      const m = prev.mathem
-      const ica = prev.ica
-      const w = prev.willys
-      return {
-        ...item,
-        isPurchased: prev.isPurchased,
-        isExcluded: prev.isExcluded, excludedReason: prev.excludedReason, excludedAt: prev.excludedAt,
-        homeAnswer: prev.homeAnswer,
-        // What was added by hand to this row (merged in earlier) stays with it.
-        ...(prev.manual ? { manual: true, details: mergeDetails(item.name, item.details, prev.details) } : {}),
-        mathem: m?.product ? { ...m, quantity: m.note === 'Förrådsvara' ? m.quantity : packsFor(item, m.product.packSize, m.quantity) } : m,
-        ica: ica?.product ? { ...ica, quantity: ica.note === 'Förrådsvara' ? ica.quantity : packsFor(item, ica.product.packSize, ica.quantity) } : ica,
-        willys: w?.product ? { ...w, quantity: w.note === 'Förrådsvara' ? w.quantity : packsFor(item, w.product.packSize, w.quantity) } : w,
-      }
-    })
-
-    // A row that was also wanted by hand stays when no recipe needs it any more.
-    for (const prev of previous.values()) {
-      if (!prev.manual || matched.has(prev)) continue
-      rebuilt.push({ ...prev, amount: '', unit: '', isAutoAdded: false, manual: undefined, dishIds: [] })
-    }
-
-    // Stock items marked as out go on the list even when no recipe needs them.
-    const keys = new Set(rebuilt.map(i => ingredientKey(i.name)))
-    const manualKeys = new Set(items.filter(i => !i.isAutoAdded).map(i => ingredientKey(i.name)))
-    for (const [key, st] of Object.entries(settings.stockItems ?? {})) {
-      if (stockLevel(st).state === 'out' && !keys.has(key) && !manualKeys.has(key)) {
-        rebuilt.push({
-          id: uuid(), name: st.name, amount: '', unit: '', category: st.category ?? 'övrigt', isAutoAdded: true,
-          dishIds: [], isPurchased: false, isExcluded: false, homeAnswer: 'buy',
-        })
-      }
-    }
-
-    batch(() => {
-      store.rebuildShoppingFromIngredients([...rebuilt, ...pantrySkipped.values()])
-      recordStockUsage(week.id, rebuilt, (row, st) => row.amount ? usageFraction(row, st) : 0)
-    })
+  function syncFromRecipes() {
+    store.syncShopping()
+    notify('Listan uppdaterad från recepten')
   }
 
   /**
@@ -284,6 +193,7 @@ export default function ShoppingPage() {
       category: suggestion.items[0].category,
       isAutoAdded: auto,
       dishIds: [...new Set(suggestion.items.flatMap(i => i.dishIds ?? []))],
+      ...mergedSources(suggestion.items),
       isPurchased: false,
       isExcluded: false,
     })
@@ -322,6 +232,7 @@ export default function ShoppingPage() {
       category: merge.category,
       isAutoAdded: auto,
       dishIds: [...new Set(mergeItems.flatMap(i => i.dishIds ?? []))],
+      ...mergedSources(mergeItems),
       isPurchased: false,
       isExcluded: false,
     })
@@ -485,7 +396,7 @@ export default function ShoppingPage() {
 
       {/* Actions */}
       <div className="flex gap-2 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap pb-0.5 [scrollbar-width:none]">
-        <button onClick={rebuildAutoItems} className="chip chip-off shrink-0 font-medium">
+        <button onClick={syncFromRecipes} className="chip chip-off shrink-0 font-medium" title="Hämta ändringar i recepten">
           <RefreshCw className="w-4 h-4" /> Uppdatera från recept
         </button>
         <button
@@ -501,6 +412,8 @@ export default function ShoppingPage() {
           </button>
         )}
       </div>
+
+      <MealsSection meals={week.meals} items={items} />
 
       {!wide && compare}
 
@@ -538,7 +451,7 @@ export default function ShoppingPage() {
         <div className="card px-6 py-10 text-center">
           <ShoppingCart className="w-8 h-8 text-ink-faint mx-auto mb-3" />
           <p className="text-[15px] font-semibold">Inköpslistan är tom</p>
-          <p className="text-sm text-ink-muted mt-1">Tryck "Uppdatera från recept" eller lägg till varor nedan.</p>
+          <p className="text-sm text-ink-muted mt-1">Rätter du planerar hamnar här av sig själva. Du kan också lägga till varor nedan.</p>
         </div>
       ) : (
         <AnimatedDiv className="space-y-5">
@@ -696,6 +609,12 @@ export default function ShoppingPage() {
     )}
     </div>
   )
+}
+
+/** A merged row keeps the recipe ingredients of its parts, so it stays merged when meals change. */
+function mergedSources(parts: ShoppingItem[]): Pick<ShoppingItem, 'sources'> {
+  const sources: ShoppingSource[] = parts.flatMap(i => i.sources ?? [])
+  return sources.length ? { sources } : {}
 }
 
 function MergeSuggestionsPanel({
