@@ -1,6 +1,77 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { handleIca } from './cloudflare/recipe-proxy/worker.js'
+
+// ─── App version + "Nytt i appen", read from git at build time ──────────────
+// The version is the date of the commit being built (2026.12.2) plus its short
+// hash. The changelog is what landed on master: PR titles from merge commits and
+// commits pushed straight to master. The deploy job checks out full history for
+// this; without git (or history) the app just shows package.json's version.
+// Shape must match AppInfo in src/data/appInfo.ts.
+
+const MAX_CHANGES = 40
+const SKIP_TYPES = new Set(['ci', 'chore', 'build', 'test', 'docs'])
+const PREFIX_TYPES = new Set([...SKIP_TYPES, 'feat', 'feature', 'fix', 'refactor', 'perf', 'style', 'ux', 'design', 'redesign'])
+
+function git(...args: string[]): string {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
+}
+
+/** One first-parent commit → a changelog line, or null when it is not worth showing. */
+function toChange(sha: string, date: string, subject: string, body: string) {
+  let title = subject
+  let pr: number | undefined
+  const merge = subject.match(/^Merge pull request #(\d+) from /)
+  if (merge) {
+    pr = Number(merge[1])
+    title = body.split('\n').map(l => l.trim()).find(Boolean) ?? ''
+  } else if (/^Merge\b/.test(subject)) {
+    return null // branch syncs: "Merge remote-tracking branch …", "Merge master into …"
+  }
+  const squashed = title.match(/\s*\(#(\d+)\)$/)
+  if (squashed) {
+    pr ??= Number(squashed[1])
+    title = title.slice(0, squashed.index)
+  }
+  const prefix = title.match(/^([a-z]+)(\([^)]*\))?!?:\s*/i)
+  const type = prefix?.[1].toLowerCase()
+  if (type && SKIP_TYPES.has(type)) return null
+  if (prefix && type && PREFIX_TYPES.has(type)) title = title.slice(prefix[0].length)
+  title = title.trim()
+  if (!title) return null
+  const fix = type === 'fix' || /^fix(es|ed)?\b/i.test(title)
+  return { sha, date, title: title[0].toUpperCase() + title.slice(1), ...(pr ? { pr } : {}), ...(fix ? { fix } : {}) }
+}
+
+function readAppInfo() {
+  const [commit = '', commitDate = ''] = git('log', '-1', '--format=%h%x1f%cI').split('\x1f')
+  const pkgVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).version
+  const changes = git('log', '--first-parent', '-n', '150', '--format=%h%x1f%cI%x1f%s%x1f%b%x1e', 'HEAD')
+    .split('\x1e')
+    .map(record => record.trim())
+    .filter(Boolean)
+    .map(record => {
+      const [sha, date, subject, body = ''] = record.split('\x1f')
+      return toChange(sha, date, subject, body)
+    })
+    .filter(<T,>(c: T | null): c is T => c !== null)
+    .slice(0, MAX_CHANGES)
+  const remote = git('remote', 'get-url', 'origin').match(/github\.com[:/](.+?)(\.git)?$/)
+  return {
+    // "2026-12-02T20:08:06+01:00" → "2026.12.2" (the committer's own calendar date)
+    version: commitDate ? commitDate.slice(0, 10).split('-').map(Number).join('.') : pkgVersion,
+    commit,
+    builtAt: new Date().toISOString(),
+    repoUrl: remote ? `https://github.com/${remote[1]}` : '',
+    changes,
+  }
+}
 
 /** Dev stand-in for the Worker's /ica/* routes (same code, see worker.js). */
 function icaDevProxy(): Plugin {
@@ -50,6 +121,9 @@ function devFetchProxy(): Plugin {
 export default defineConfig({
   plugins: [react(), icaDevProxy(), devFetchProxy()],
   base: '/Matplanering/',
+  define: {
+    __APP_INFO__: JSON.stringify(readAppInfo()),
+  },
   server: {
     // Mathem's search API sends no CORS headers; prod goes through the recipe-proxy Worker.
     proxy: {

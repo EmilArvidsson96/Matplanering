@@ -12,6 +12,9 @@ import SaveIndicator from './SaveIndicator'
 import DebugPanel from './DebugPanel'
 import UndoToast from '../common/UndoToast'
 import { SubPageRoot, useSubPageOpen } from '../common/SubPage'
+import ChangelogPage from '../whatsnew/ChangelogPage'
+import { NewDot, VersionLine, WhatsNewPrompt } from '../whatsnew/WhatsNew'
+import { useRecentChanges, useWhatsNewStore } from '../../store/whatsNewStore'
 import type { SaveStatus, SaveError } from '../../hooks/useAutoSave'
 
 interface Props {
@@ -114,16 +117,17 @@ function SideItem({ to, label, Icon }: NavDef) {
 
 // ─── Mobile floating tab bar item ────────────────────────────────────────────
 
-function TabItem({ label, Icon, active, to }: NavDef & { active: boolean }) {
-  const cls = `h-12 rounded-full flex items-center justify-center gap-2 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:active:scale-90
+function TabItem({ label, Icon, active, to, badge }: NavDef & { active: boolean; badge?: string }) {
+  const cls = `relative h-12 rounded-full flex items-center justify-center gap-2 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:active:scale-90
     ${active ? 'px-4 bg-ink text-white' : 'w-12 text-ink-muted hover:text-ink'}`
   const inner = (
     <>
       <Icon className="w-[22px] h-[22px] shrink-0" />
       {active && <span className="text-sm font-semibold whitespace-nowrap motion-safe:animate-fade-in">{label}</span>}
+      {badge && <NewDot className="absolute top-2 right-2 ring-2 ring-white" />}
     </>
   )
-  return <NavLink to={to} end={to === '/'} className={cls} aria-label={label}>{inner}</NavLink>
+  return <NavLink to={to} end={to === '/'} className={cls} aria-label={badge ? `${label}, ${badge}` : label}>{inner}</NavLink>
 }
 
 export default function AppShell({ logout, saveStatus, saveError, onRetrySave }: Props) {
@@ -132,6 +136,8 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const subPageOpen = useSubPageOpen()
+  const changelogOpen = useWhatsNewStore(s => s.open)
+  const hasUnseenChanges = useRecentChanges().unseen.length > 0
   // While a sub-page covers the content, the page underneath must not be reachable by keyboard/AT.
   const inertWhenCovered = subPageOpen ? ({ inert: '' } as object) : {}
 
@@ -164,11 +170,14 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           {PRIMARY_NAV.map(item => <SideItem key={item.to} {...item} />)}
           <div className="h-px bg-line mx-3 my-3" />
           {SECONDARY_NAV.map(item => <SideItem key={item.to} {...item} />)}
+          {/* Above the bottom group: the feedback button floats over the sidebar's lower part */}
+          <div className="mt-4 empty:hidden"><WhatsNewPrompt compact /></div>
           <div className="mt-auto flex flex-col gap-3 px-3.5">
             <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />
             <button onClick={logout} className="text-xs text-ink-muted hover:text-ink text-left flex items-center gap-1.5">
               <LogOut className="w-3.5 h-3.5" /> Logga ut
             </button>
+            <VersionLine />
           </div>
         </aside>
 
@@ -189,6 +198,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           </main>
           )}
           <SubPageRoot />
+          {changelogOpen && <ChangelogPage />}
         </div>
         {debug}
         <UndoToast bottomClass="bottom-24" />
@@ -234,6 +244,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
       )}
 
       <SubPageRoot />
+      {changelogOpen && <ChangelogPage />}
 
       {/* Floating tab bar (hidden while a sub-page is open: it has its own back arrow) */}
       {!subPageOpen && <nav
@@ -249,7 +260,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
               active={item.to === '/' ? pathname === '/' || pathname === '/planera' : pathname === item.to}
             />
           ))}
-          <TabItem to="/mer" label="Mer" Icon={MoreHorizontal} active={moreActive} />
+          <TabItem to="/mer" label="Mer" Icon={MoreHorizontal} active={moreActive} badge={hasUnseenChanges ? 'nytt i appen' : undefined} />
         </div>
       </nav>}
 
@@ -259,10 +270,11 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
   )
 }
 
-/** Mobile "Mer" page: secondary destinations + save status and logout. */
+/** Mobile "Mer" page: "Nytt i appen" prompt, secondary destinations, save status, logout and version. */
 function MoreMenu({ logout, saveStatus, saveError, onRetrySave }: Props) {
   return (
     <>
+      <div className="mb-4 empty:hidden"><WhatsNewPrompt /></div>
       <div className="card overflow-hidden">
         {SECONDARY_NAV.map(({ to, label, Icon }, i) => (
           <NavLink
@@ -282,6 +294,7 @@ function MoreMenu({ logout, saveStatus, saveError, onRetrySave }: Props) {
           <LogOut className="w-4 h-4" /> Logga ut
         </button>
       </div>
+      <VersionLine className="mx-auto mt-6 h-11 px-4" />
     </>
   )
 }

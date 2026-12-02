@@ -20,6 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          # Full history: the build reads the app version and the "Nytt i appen"
+          # changelog from git (see vite.config.ts).
+          fetch-depth: 0
 
       - uses: actions/setup-node@v6.4.0
         with:
