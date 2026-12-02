@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Nytt i appen – desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap">
+<style>
+body{margin:0;background:#F5F4EF}
+a{color:inherit;text-decoration:none}
+.bk:hover{background:rgba(255,255,255,0.6)}
+.pr:hover{color:#5C6066;text-decoration:underline}
+</style>
+</helmet>
+<div style="min-height: 1700px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-wrap: wrap; -webkit-font-smoothing: antialiased">
+  <div style="flex: 0 0 240px"><dc-import name="SideNav" active="inst" unseen="{{ false }}" hint-size="240px,900px"></dc-import></div>
+  <div role="region" aria-label="Nytt i appen" style="flex: 999 1 560px; min-width: 0; padding: 12px 12px 12px 0">
+    <header style="padding: 24px 28px 16px">
+      <div style="max-width: 672px; margin: 0 auto; display: flex; align-items: center; gap: 12px">
+        <a href="DInstallningar.dc.html" aria-label="Tillbaka" class="bk" style="width: 40px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #FFFFFF; border: 1px solid #E2E0D8; color: #15171A; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><dc-import name="Icon" icon="arrow-left" size="20" hint-size="20px,20px"></dc-import></a>
+        <div style="flex: 1; min-width: 0">
+          <p style="margin: 0; font-size: 13px; font-weight: 500; color: #5C6066">Version 2026.12.2</p>
+          <h2 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 24px; line-height: 32px; font-weight: 800; letter-spacing: -0.025em">Nytt i appen</h2>
+        </div>
+      </div>
+    </header>
+    <main style="padding: 0 28px 24px">
+      <div style="max-width: 672px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+        <section>
+          <h3 style="margin: 0 0 12px; padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #5C6066">De senaste två veckorna</h3>
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <sc-for list="{{recent}}" as="g" hint-placeholder-count="3">
+              <div>
+                <p style="margin: 0 0 6px; padding: 0 4px; font-size: 13px; font-weight: 600; color: #5C6066">{{g.label}}</p>
+                <div style="background: #FFFFFF; border-radius: 24px; overflow: hidden">
+                  <ul style="margin: -1px 0 0; padding: 0; list-style: none">
+                    <sc-for list="{{g.entries}}" as="e" hint-placeholder-count="3">
+              <li style="padding: 12px 16px; border-top: 1px solid #EEEDE7; display: flex; gap: 12px">
+                <span aria-hidden="true" style="width: 8px; height: 8px; margin-top: 7px; border-radius: 999px; background: #2F8A5A; flex-shrink: 0"></span>
+                <div style="flex: 1; min-width: 0">
+                  <p style="margin: 0; font-size: 15px; line-height: 1.375; color: #15171A; overflow-wrap: anywhere">{{e.title}}</p>
+                  <sc-if value="{{e.meta}}" hint-placeholder-val="{{true}}">
+                    <p style="margin: 4px 0 0; display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 12px; line-height: 16px; color: #8A8E94"><sc-if value="{{e.isNew}}" hint-placeholder-val="{{true}}"><span style="font-weight: 600; color: #16503A">Ny</span></sc-if><sc-if value="{{e.fix}}" hint-placeholder-val="{{false}}"><span>Buggfix</span></sc-if><sc-if value="{{e.pr}}" hint-placeholder-val="{{true}}"><a class="pr" href="{{e.href}}" target="_blank" rel="noreferrer">{{e.prLabel}}</a></sc-if></p>
+                  </sc-if>
+                </div>
+              </li>
+                    </sc-for>
+                  </ul>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+        <section>
+          <h3 style="margin: 0 0 12px; padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #5C6066">Tidigare</h3>
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <sc-for list="{{older}}" as="g" hint-placeholder-count="2">
+              <div>
+                <p style="margin: 0 0 6px; padding: 0 4px; font-size: 13px; font-weight: 600; color: #5C6066">{{g.label}}</p>
+                <div style="background: #FFFFFF; border-radius: 24px; overflow: hidden">
+                  <ul style="margin: -1px 0 0; padding: 0; list-style: none">
+                    <sc-for list="{{g.entries}}" as="e" hint-placeholder-count="3">
+              <li style="padding: 12px 16px; border-top: 1px solid #EEEDE7; display: flex; gap: 12px">
+                <span aria-hidden="true" style="width: 8px; height: 8px; margin-top: 7px; border-radius: 999px; background: #E2E0D8; flex-shrink: 0"></span>
+                <div style="flex: 1; min-width: 0">
+                  <p style="margin: 0; font-size: 15px; line-height: 1.375; color: #15171A; overflow-wrap: anywhere">{{e.title}}</p>
+                  <sc-if value="{{e.meta}}" hint-placeholder-val="{{true}}">
+                    <p style="margin: 4px 0 0; display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 12px; line-height: 16px; color: #8A8E94"><sc-if value="{{e.isNew}}" hint-placeholder-val="{{true}}"><span style="font-weight: 600; color: #16503A">Ny</span></sc-if><sc-if value="{{e.fix}}" hint-placeholder-val="{{false}}"><span>Buggfix</span></sc-if><sc-if value="{{e.pr}}" hint-placeholder-val="{{true}}"><a class="pr" href="{{e.href}}" target="_blank" rel="noreferrer">{{e.prLabel}}</a></sc-if></p>
+                  </sc-if>
+                </div>
+              </li>
+                    </sc-for>
+                  </ul>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+        <p style="margin: 0; padding-bottom: 8px; font-size: 12px; color: #8A8E94; text-align: center">Version 2026.12.2 · 15dfa84 · byggd 2 dec. 2026</p>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The changelog as the app builds it from git at 15dfa84 (2 dec 2026): newest first, grouped by day.
+    // [PR, bug fix, title]. Everything from the last two weeks is unseen → "Ny".
+    const repo = 'https://github.com/EmilArvidsson96/Matplanering/pull/';
+    const mk = isNew => ([label, list]) => ({
+      label,
+      entries: list.map(([pr, fix, title]) => ({ title, isNew, fix, pr: !!pr, prLabel: pr ? '#' + pr : '', href: pr ? repo + pr : '', meta: isNew || fix || !!pr }))
+    });
+    const recent = [
+      ["I dag", [[30, false, "Pick a picture for every dish automatically"]]],
+      ["Torsdag 26 november", [[35, false, "Inköp: Willys som tredje butik"], [31, false, "Replace popup dialogs with sub-pages and inline UI"], [34, false, "Inköp: jämför ICA och Mathem direkt på sidan, utan popup-fönster"], [33, false, "ICA: hämta priser i bakgrunden och respektera ICA:s spärr"], [29, false, "ICA: fyll ICA Handla-korgen, skicka till ICA-listan, kategorier enligt ICA"], [28, false, "Produktväljaren följer med när man scrollar i inköpslistan"], [27, false, "Dela upp Pages-deployen i bygg- och publiceringsjobb"], [26, false, "Mjuka animationer när rader försvinner i inköpslistan"], [25, false, "Inköp: Mathem-förslag i listan, förråd, \"Har du redan hemma?\" och ångra"]]],
+      ["Onsdag 25 november", [[null, false, "Animate sheets closing from Spara, Klar, Avbryt and picks"], [null, false, "Restyle remaining views and add smooth transitions"], [null, false, "New modern theme: floating mobile nav, bottom-sheet popups, restyled pages"], [21, false, "Route in-app bug/feature reports through a Cloudflare Worker"], [null, false, "Fetch recipes from any site, with AI fallback that learns site selectors"]]]
+    ];
+    // "Tidigare" lists up to 25 older changes in the app; the first two days are enough here.
+    const older = [
+      ["Lördag 5 september", [[19, false, "Replace corsproxy.io with self-hosted Cloudflare Worker for recipe fetch"], [17, true, "Allow decimal ingredient amounts and stop leading-zero glitch"], [18, false, "Support corsproxy.io API key for recipe fetching"]]],
+      ["Söndag 23 augusti", [[15, false, "Link recipe names in Veckoplanen to the in-app recipe page"]]]
+    ];
+    return { recent: recent.map(mk(true)), older: older.map(mk(false)) };
+  }
+}
+</script>
+</body>
+</html>

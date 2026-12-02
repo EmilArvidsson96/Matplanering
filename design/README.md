@@ -8,7 +8,9 @@ bygg sedan i `src/`.
 
 - **Canvas:** https://claude.ai/artifact/3c2dFn8R36KAEqeHLJ78Mm (privat – dela via Share-menyn om någon annan ska se den)
 - **Källfiler:** `design/project/` – en `.dc.html` per skärm + `canvas.json` (index med positioner och titlar)
-- **Exempeldata:** vecka 47, lör 21 – lör 28 nov 2026
+- **Exempeldata:** vecka 47, lör 21 – lör 28 nov 2026; app-version 2026.12.2
+  (commit `15dfa84`, byggd 2 dec 2026) med de 15 ändringar som appen själv
+  listar för de senaste två veckorna
 
 ## Skärmar
 
@@ -28,12 +30,13 @@ bygg sedan i `src/`.
 | `RattEditor` (modal) | Redigera rätt | `library/DishEditor.tsx` |
 | `Inkop` | `/inkop` | `shopping/ShoppingPage.tsx` m.fl. |
 | `Forrad` | `/forrad` | `shopping/StockPage.tsx` |
-| `Mer` (modal) | Mer-menyn i flikraden | `layout/AppShell.tsx` |
+| `Mer` (modal) | Mer-menyn i flikraden, med "Nytt i appen"-kortet och versionsraden | `layout/AppShell.tsx`, `whatsnew/WhatsNew.tsx` |
 | `Spel` | `/spel` | `game/GamePanel.tsx` |
-| `Installningar` | `/inst` | `settings/SettingsPage.tsx` |
+| `Installningar` | `/inst` (versionsrad under Om appen) | `settings/SettingsPage.tsx`, `whatsnew/WhatsNew.tsx` |
 | `Login` | PIN-inloggning | `auth/LoginPage.tsx` |
 | `Feedback` (modal) | Skicka feedback | `feedback/FeedbackWidget.tsx` |
-| `TabBar` (komponent) | Flytande flikmeny | `layout/AppShell.tsx` |
+| `NyttIAppen` | "Nytt i appen" – ändringar per dag, öppnas från Mer, versionsraden och Inställningar | `whatsnew/ChangelogPage.tsx`, `store/whatsNewStore.ts` |
+| `TabBar` (komponent) | Flytande flikmeny (grön prick på Mer vid osedda nyheter) | `layout/AppShell.tsx` |
 | `Icon` (komponent) | Lucide-ikoner som används | – |
 
 ### Desktop (sidan "Desktop", filer med prefix `D`)
@@ -50,10 +53,20 @@ bygg sedan i `src/`.
 | `DForrad` | `/forrad` – lista + sidokolumn med förslag och Alltid hemma |
 | `DSpel` | `/spel` |
 | `DInstallningar` | `/inst` |
-| `SideNav` (komponent) | Vänstermenyn i `layout/AppShell.tsx` |
+| `DNyttIAppen` | "Nytt i appen" som undersida i innehållsytan (`whatsnew/ChangelogPage.tsx`) |
+| `SideNav` (komponent) | Vänstermenyn i `layout/AppShell.tsx`, med "Nytt i appen"-kort och versionsrad |
 
 Filter-, Tilldela-, AI- och Feedback-dialogerna finns bara i mobilversion;
 på desktop har de samma innehåll men visas centrerade.
+
+### Nytt i appen
+
+Prototypen visar läget med osedda ändringar: kortet på `Mer` och i sidomenyn,
+grön prick på Mer-fliken och vid versionsnumret. ✕ på kortet döljer det inom
+skärmen. Stäng av tweaken `unseen` på `TabBar`, `SideNav`, `Installningar` och
+`DInstallningar` för att se läget efter att listan lästs (inget kort, ingen prick,
+"15 ändringar de senaste två veckorna"). Under "Tidigare" visar prototypen
+bara de två första dagarna; appen listar upp till 25 äldre ändringar.
 
 Alla länkar fungerar i Play-läget: flikmenyn, kort, knappar, stegväljaren och
 modalernas stäng-knappar går till rätt artboard. Interaktiva detaljer (bocka av

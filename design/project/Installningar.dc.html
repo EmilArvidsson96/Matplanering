@@ -17,10 +17,11 @@ button,select{font-family:inherit;cursor:pointer}
 h2{margin:0;font-family:Manrope,Inter,sans-serif;font-size:18px;font-weight:700;letter-spacing:-0.01em}
 .desc{margin:4px 0 16px;font-size:12px;color:#8A8E94;line-height:1.5}
 .f{height:44px;border-radius:16px;border:1px solid #E2E0D8;background:#FFFFFF;padding:0 14px;font-size:16px;font-family:inherit;color:#15171A;box-sizing:border-box}
+.ver:hover .pill{background:#F5F4EF}
 .add{background:#1F6B45;color:#FFFFFF;padding:0 16px;height:40px;border-radius:999px;font-size:14px;font-weight:500;border:0}
 </style>
 </helmet>
-<div style="width: 390px; min-height: 1700px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased">
+<div style="width: 390px; min-height: 1800px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased">
   <header style="padding: 20px 20px 16px">
     <h1 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 32px; font-weight: 800; letter-spacing: -0.02em; line-height: 1">Inställningar</h1>
   </header>
@@ -103,27 +104,40 @@ h2{margin:0;font-family:Manrope,Inter,sans-serif;font-size:18px;font-weight:700;
 
     <section style="background: #FFFFFF; border-radius: 24px; padding: 20px">
       <h2 style="margin-bottom: 12px">Om appen</h2>
-      <p style="margin: 0 0 6px; font-size: 14px; color: #5C6066">Data sparas i GitHub-repot <code style="background: #EEEDE7; padding: 0 4px; border-radius: 4px">matplanering-data</code>.</p>
-      <p style="margin: 0; font-size: 14px; color: #5C6066">Automatisk sparning sker 5 sekunder efter senaste ändring.</p>
+      <a href="NyttIAppen.dc.html" class="ver" style="padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #15171A">
+        <span style="flex: 1; min-width: 0">
+          <span style="display: block; font-size: 14px; font-weight: 600">Version 2026.12.2</span>
+          <span style="display: block; font-size: 12px; color: #8A8E94">15dfa84 · byggd 2 dec. 2026</span>
+          <sc-if value="{{unseen}}" hint-placeholder-val="{{true}}"><span style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #16503A"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A; flex-shrink: 0"></span>15 nya ändringar de senaste två veckorna</span></sc-if>
+          <sc-if value="{{seen}}" hint-placeholder-val="{{false}}"><span style="margin-top: 4px; display: block; font-size: 12px; color: #5C6066">15 ändringar de senaste två veckorna</span></sc-if>
+        </span>
+        <span class="pill" style="height: 40px; padding: 0 12px 0 16px; border-radius: 999px; border: 1px solid #E2E0D8; font-size: 14px; font-weight: 600; color: #3D4046; display: flex; align-items: center; gap: 2px; flex-shrink: 0">Nytt i appen<dc-import name="Icon" icon="chevron-right" size="16" hint-size="16px,16px"></dc-import></span>
+      </a>
+      <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #EEEDE7">
+        <p style="margin: 0 0 6px; font-size: 14px; color: #5C6066">Data sparas i GitHub-repot <code style="background: #EEEDE7; padding: 0 4px; border-radius: 4px">matplanering-data</code>.</p>
+        <p style="margin: 0; font-size: 14px; color: #5C6066">Automatisk sparning sker 5 sekunder efter senaste ändring.</p>
+      </div>
     </section>
   </main>
   <div style="position: sticky; bottom: 0; margin-top: auto; z-index: 5">
-    <dc-import name="TabBar" active="mer" hint-size="390px,104px"></dc-import>
+    <dc-import name="TabBar" active="mer" unseen="{{unseen}}" hint-size="390px,104px"></dc-import>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"unseen":{"editor":"boolean","default":true},"$preview":{"width":390,"height":1800}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { n: 2, rules: { 0: true, 1: true, 2: false } }; }
   renderVals() {
     const n = this.state.n, rs = this.state.rules;
+    // Unseen "Nytt i appen" changes (as on Mer / the sidebar); off shows the row after the list has been read
+    const unseen = this.props.unseen ?? true;
     const rules = [
       ['Allt laktosfritt', 'Väljer laktosfri variant när den finns.'],
       ['Alltid svenskt', 'Svenskt ursprung om det finns ett rimligt alternativ.'],
       ['Prioritera extrapriser', 'Föreslår byte till extrapris. Du godkänner varje byte.']
     ].map(([label, hint], i) => ({ label, hint, on: !!rs[i], toggle: () => this.setState({ rules: { ...rs, [i]: !rs[i] } }) }));
     return {
-      n, rules, pantry: ['Salt', 'Svartpeppar', 'Vatten', 'Socker', 'Vetemjöl'],
+      unseen, seen: !unseen, n, rules, pantry: ['Salt', 'Svartpeppar', 'Vatten', 'Socker', 'Vetemjöl'],
       dec: () => this.setState({ n: Math.max(1, n - 1) }), inc: () => this.setState({ n: n + 1 })
     };
   }
