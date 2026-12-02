@@ -1,55 +1,7 @@
 import { v4 as uuid } from 'uuid'
 import type { ShoppingItem, UnitConversion } from '../types'
 import { toGrams, formatGrams } from './unitConversions'
-
-// These adjectives don't change what you need to buy
-const UNIMPORTANT_WORDS = new Set([
-  'hackad', 'hackade', 'finhackad', 'finhackade', 'grovhackad', 'grovhackade',
-  'riven', 'rivna', 'rivet',
-  'skivad', 'skivade',
-  'tärnad', 'tärnade',
-  'krossad', 'krossade',
-  'mald', 'malda', 'malen', 'malat',
-  'pressad', 'pressade',
-  'strimlad', 'strimlad',
-  'kokt', 'kokta',
-  'stekt', 'stekta',
-  'rostad', 'rostade',
-  'skalad', 'skalade',
-  'blancherad', 'blancherade',
-  'delad', 'delade',
-  'mosad', 'mosade',
-  'finriven', 'grovt', 'fint',
-])
-
-// These DO matter for what to buy – keep them as part of the identity key
-const IMPORTANT_WORDS = new Set([
-  'fryst', 'frysta', 'fryst',
-  'färsk', 'färska', 'färskt',
-  'rökt', 'rökta',
-  'torkat', 'torkad', 'torkade',
-  'konserverad', 'konserverade',
-  'rå', 'råa', 'rått',
-])
-
-interface NormalizedName {
-  text: string
-  flagKey: string  // sorted important flags joined with ","
-  fullKey: string  // text + "::" + flagKey
-}
-
-function normalizeName(name: string): NormalizedName {
-  const words = name.toLowerCase().trim().split(/\s+/)
-  const flags: string[] = []
-  const kept: string[] = []
-  for (const w of words) {
-    if (IMPORTANT_WORDS.has(w)) flags.push(w)
-    else if (!UNIMPORTANT_WORDS.has(w)) kept.push(w)
-  }
-  const text = kept.join(' ')
-  const flagKey = [...flags].sort().join(',')
-  return { text, flagKey, fullKey: `${text}::${flagKey}` }
-}
+import { listKey, mergeDetails } from './productMatch'
 
 function formatAmount(n: number): string {
   return n.toFixed(1).replace(/\.0$/, '')
@@ -59,10 +11,21 @@ function collectDishIds(items: ShoppingItem[]): string[] {
   return [...new Set(items.flatMap(i => i.dishIds ?? []))]
 }
 
+/** What a merged row keeps from all its rows: details, whether someone wanted it by hand, and a "Köp" answer. */
+export function mergedExtras(name: string, items: ShoppingItem[]): Pick<ShoppingItem, 'details' | 'manual' | 'homeAnswer'> {
+  return {
+    // Already answered "Köp", or typed by hand (then you want to buy it): don't ask "Har du hemma?" again.
+    homeAnswer: items.some(i => i.homeAnswer === 'buy' || !i.isAutoAdded) ? 'buy' : undefined,
+    details: mergeDetails(name, ...items.map(i => i.details), items.map(i => i.name)),
+    manual: items.some(i => i.manual || !i.isAutoAdded) || undefined,
+  }
+}
+
 function mergeGroup(items: ShoppingItem[], customConversions: UnitConversion[]): ShoppingItem[] {
   if (items.length === 1) return items
 
   const dishIds = collectDishIds(items)
+  const details = mergeDetails(items[0].name, ...items.map(i => i.details))
   const units = new Set(items.map(i => i.unit.toLowerCase()))
 
   if (units.size === 1) {
@@ -70,7 +33,7 @@ function mergeGroup(items: ShoppingItem[], customConversions: UnitConversion[]):
       const n = parseFloat(item.amount)
       return sum + (isNaN(n) ? 0 : n)
     }, 0)
-    return [{ ...items[0], id: uuid(), amount: formatAmount(total), dishIds }]
+    return [{ ...items[0], id: uuid(), amount: formatAmount(total), dishIds, details }]
   }
 
   // Try converting everything to grams
@@ -86,7 +49,7 @@ function mergeGroup(items: ShoppingItem[], customConversions: UnitConversion[]):
 
   if (allConverted) {
     const { amount, unit } = formatGrams(totalGrams)
-    return [{ ...items[0], id: uuid(), amount, unit, dishIds }]
+    return [{ ...items[0], id: uuid(), amount, unit, dishIds, details }]
   }
 
   // Fall back: group by unit and merge within each unit group
@@ -138,7 +101,11 @@ export interface MergeSuggestion {
   suggestedUnit: string
 }
 
-/** Find items with different names that normalize to the same thing (e.g. "lök" + "hackad lök"). */
+/**
+ * Rows that are the same thing to buy (e.g. "lök" + "hackad lök", or a row
+ * added by hand and the same ingredient from a recipe), so the user can say
+ * whether to merge them.
+ */
 export function computeMergeSuggestions(
   items: ShoppingItem[],
   dismissed: string[],
@@ -148,8 +115,9 @@ export function computeMergeSuggestions(
   const groups = new Map<string, ShoppingItem[]>()
 
   for (const item of items) {
-    const { text, fullKey } = normalizeName(item.name)
-    if (!text) continue
+    if (item.isExcluded || item.deletedAt || item.isPurchased) continue
+    const fullKey = listKey(item.name)
+    if (!fullKey) continue
     if (!groups.has(fullKey)) groups.set(fullKey, [])
     groups.get(fullKey)!.push(item)
   }
@@ -158,9 +126,7 @@ export function computeMergeSuggestions(
 
   for (const [fullKey, group] of groups) {
     if (dismissedSet.has(fullKey)) continue
-    // Only suggest if there are multiple distinct names (exact duplicates already merged)
-    const distinctNames = new Set(group.map(i => i.name.toLowerCase()))
-    if (distinctNames.size <= 1) continue
+    if (group.length < 2) continue
 
     // Try to compute a merged amount
     let totalGrams = 0

@@ -5,7 +5,7 @@ import { useWeekStore, activeWeek } from '../../store/weekStore'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import type { ShoppingItem, ShoppingCategory } from '../../types'
-import { mergeExactDuplicates, computeMergeSuggestions, computeMergedAmount } from '../../utils/ingredientMerge'
+import { mergeExactDuplicates, computeMergeSuggestions, computeMergedAmount, mergedExtras } from '../../utils/ingredientMerge'
 import type { MergeSuggestion } from '../../utils/ingredientMerge'
 import { cleanupShoppingList } from '../../api/anthropic'
 import { componentCookPortions, isExtraMeal, formatWeekParts } from '../../utils/weekUtils'
@@ -24,11 +24,33 @@ import { AnimatedDiv } from '../common/Animated'
 import RemovedSection from './RemovedSection'
 import { useMathemJob, packsFor } from '../../store/mathemStore'
 import { refreshPrices } from '../../store/priceRefresh'
-import { ingredientKey } from '../../utils/productMatch'
+import { ingredientKey, shoppingName, listKey, detailsFor, mergeDetails } from '../../utils/productMatch'
 import { guessAtHome, stockLevel, usageFraction } from '../../utils/stock'
-import { markAtHome, removeItem, recordStockUsage } from '../../store/shoppingActions'
+import { markAtHome, removeItem, recordStockUsage, unskipPatch } from '../../store/shoppingActions'
+import { wanted } from '../../utils/productMatch'
 import { batch } from '../../store/undoStore'
 import { useMinWidth } from '../../hooks/useDevice'
+import { feesOf, feeBreakdown } from '../../utils/storeFees'
+
+const UNIT_OPTIONS = ['st', 'förp', 'g', 'kg', 'ml', 'dl', 'l', 'msk', 'tsk', 'krm', 'burk', 'paket']
+
+/** Step size for the −/+ buttons, based on unit and current amount. */
+function amountStep(unit: string, current: number): number {
+  const u = unit.trim().toLowerCase()
+  if (u === 'g' || u === 'ml') return current >= 500 ? 100 : 50
+  if (u === 'kg' || u === 'l') return 0.5
+  return 1
+}
+
+/** Empty or plain numeric amounts get a −/+ stepper; free text ("en näve") does not. */
+function isSteppable(amount: string): boolean {
+  const t = amount.trim()
+  return !t || /^\d+([.,]\d+)?$/.test(t)
+}
+
+function formatAmount(n: number): string {
+  return (Math.round(n * 10) / 10).toString()
+}
 
 export default function ShoppingPage() {
   const store         = useWeekStore()
@@ -39,6 +61,10 @@ export default function ShoppingPage() {
   const [newItem, setNewItem] = useState('')
   const [newCat, setNewCat]   = useState<ShoppingCategory>('övrigt')
   const [newCatTouched, setNewCatTouched] = useState(false)
+  const [newAmount, setNewAmount] = useState('')
+  const [newUnit, setNewUnit]     = useState('st')
+  /** A typed row that's already on the list: waiting for "slå ihop" or "lägg till separat". */
+  const [pendingAdd, setPendingAdd] = useState<{ text: string; existingId: string } | null>(null)
   const [showPurchased, setShowPurchased] = useState(false)
   const [aiResult, setAiResult]   = useState<AiCleanupResult | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
@@ -74,10 +100,13 @@ export default function ShoppingPage() {
         const effectivePortions = componentCookPortions(comp, meal)
 
         for (const ing of dish.ingredients) {
-          if (pantry.has(ing.name.toLowerCase())) {
+          // The list holds the ingredient in its simplest form ("färsk hackad koriander" → "koriander"),
+          // which is also what the stores are searched for.
+          const name = shoppingName(ing.name)
+          if (pantry.has(ing.name.toLowerCase()) || pantry.has(name.toLowerCase())) {
             // Shown under Borttagna ("Alltid hemma") so it can be brought back for one week.
-            if (!pantrySkipped.has(ing.name.toLowerCase())) pantrySkipped.set(ing.name.toLowerCase(), {
-              id: uuid(), name: ing.name, amount: '', unit: '', category: ing.category, isAutoAdded: true,
+            if (!pantrySkipped.has(name.toLowerCase())) pantrySkipped.set(name.toLowerCase(), {
+              id: uuid(), name, details: mergeDetails(name, [ing.name]), amount: '', unit: '', category: ing.category, isAutoAdded: true,
               dishIds: [comp.dishId], isPurchased: false, isExcluded: true, excludedReason: 'pantry',
             })
             continue
@@ -85,10 +114,11 @@ export default function ShoppingPage() {
           const scale = effectivePortions / (ing.portionsBase || 1)
           raw.push({
             id: uuid(),
-            name: ing.name,
+            name,
+            details: mergeDetails(name, [ing.name]),
             amount: (ing.amount * scale).toFixed(1).replace(/\.0$/, ''),
             unit: ing.unit,
-            category: categoryFor(ing.name, ing.category, settings.categoryOverrides),
+            category: categoryFor(name, ing.category, settings.categoryOverrides),
             isAutoAdded: true,
             dishIds: [comp.dishId],
             isPurchased: false,
@@ -98,13 +128,16 @@ export default function ShoppingPage() {
       }
     }
 
-    // Keep answers and store suggestions for ingredients that are still on the list.
+    // Keep answers and store suggestions for ingredients that are still on the list
+    // (rows saved before names were simplified match through their simple form).
     const previous = new Map(
-      items.filter(i => i.isAutoAdded && i.excludedReason !== 'pantry').map(i => [ingredientKey(i.name), i]),
+      items.filter(i => i.isAutoAdded && i.excludedReason !== 'pantry').map(i => [listKey(i.name), i]),
     )
+    const matched = new Set<ShoppingItem>()
     const rebuilt: ShoppingItem[] = mergeExactDuplicates(raw, settings.unitConversions).map(item => {
-      const prev = previous.get(ingredientKey(item.name))
+      const prev = previous.get(listKey(item.name))
       if (!prev) return item
+      matched.add(prev)
       const m = prev.mathem
       const ica = prev.ica
       const w = prev.willys
@@ -113,11 +146,19 @@ export default function ShoppingPage() {
         isPurchased: prev.isPurchased,
         isExcluded: prev.isExcluded, excludedReason: prev.excludedReason, excludedAt: prev.excludedAt,
         homeAnswer: prev.homeAnswer,
+        // What was added by hand to this row (merged in earlier) stays with it.
+        ...(prev.manual ? { manual: true, details: mergeDetails(item.name, item.details, prev.details) } : {}),
         mathem: m?.product ? { ...m, quantity: m.note === 'Förrådsvara' ? m.quantity : packsFor(item, m.product.packSize, m.quantity) } : m,
         ica: ica?.product ? { ...ica, quantity: ica.note === 'Förrådsvara' ? ica.quantity : packsFor(item, ica.product.packSize, ica.quantity) } : ica,
         willys: w?.product ? { ...w, quantity: w.note === 'Förrådsvara' ? w.quantity : packsFor(item, w.product.packSize, w.quantity) } : w,
       }
     })
+
+    // A row that was also wanted by hand stays when no recipe needs it any more.
+    for (const prev of previous.values()) {
+      if (!prev.manual || matched.has(prev)) continue
+      rebuilt.push({ ...prev, amount: '', unit: '', isAutoAdded: false, manual: undefined, dishIds: [] })
+    }
 
     // Stock items marked as out go on the list even when no recipe needs them.
     const keys = new Set(rebuilt.map(i => ingredientKey(i.name)))
@@ -137,14 +178,67 @@ export default function ShoppingPage() {
     })
   }
 
+  /**
+   * A row typed by hand goes on the list in its simple form ("Arla eko
+   * mellanmjölk 1,5 %" → "arla mellanmjölk 1,5 %"), with what was typed kept
+   * as a detail. When the same thing is already on the list, ask first.
+   */
   function addManual() {
-    if (!newItem.trim()) return
+    const text = newItem.trim()
+    if (!text) return
+    const key = listKey(text)
+    const existing = items.find(i => !i.isExcluded && !i.isPurchased && listKey(i.name) === key)
+    if (existing && pendingAdd?.text !== text) { setPendingAdd({ text, existingId: existing.id }); return }
+    addSeparately(text)
+  }
+
+  function addSeparately(text: string) {
+    const name = shoppingName(text)
     store.addShoppingItem({
-      name: newItem.trim(), amount: '', unit: '', category: newCat,
+      name, details: detailsFor(text, name).length ? detailsFor(text, name) : undefined,
+      ...typedAmount(), category: newCat,
       isAutoAdded: false, dishIds: [], isPurchased: false, isExcluded: false,
     })
-    if (newCatTouched) setCategoryOverride(newItem.trim(), newCat)
+    if (newCatTouched) setCategoryOverride(name, newCat)
+    // "Lägg till separat" counts as an answer: don't suggest merging these again this week.
+    if (pendingAdd) store.dismissMergeSuggestion(listKey(text))
+    resetAdd()
+  }
+
+  /** Amount and unit typed in the add bar (empty when no amount was given). */
+  function typedAmount(): { amount: string; unit: string } {
+    const amount = newAmount.trim().replace(',', '.')
+    return { amount, unit: amount ? newUnit.trim() : '' }
+  }
+
+  function mergeIntoExisting(text: string, existing: ShoppingItem) {
+    const details = mergeDetails(existing.name, existing.details, detailsFor(text, existing.name))
+    const typed = typedAmount()
+    // Add the typed amount to the row's: same unit sums, g/kg/dl… convert; an empty row takes it as is.
+    const amountPatch = !typed.amount ? {}
+      : !existing.amount.trim() ? typed
+      : computeMergedAmount([existing, { ...existing, ...typed }], settings.unitConversions)
+    const patch: Partial<ShoppingItem> = {
+      ...amountPatch,
+      details,
+      manual: existing.isAutoAdded ? true : existing.manual,
+      homeAnswer: existing.homeAnswer ?? 'buy',
+    }
+    if ((details?.length ?? 0) > (existing.details?.length ?? 0)) {
+      // The typed text may name another product ("Arla eko mellanmjölk"): a fresh row
+      // (new id) without store picks, so every store matches it again.
+      const { id: _id, mathem: _m, ica: _i, willys: _w, ...rest } = existing
+      store.replaceShoppingItems([existing.id], { ...rest, ...patch })
+    } else {
+      store.updateShoppingItem(existing.id, patch)
+    }
+    resetAdd()
+  }
+
+  function resetAdd() {
+    setPendingAdd(null)
     setNewItem('')
+    setNewAmount('')
     setNewCat('övrigt')
     setNewCatTouched(false)
   }
@@ -177,12 +271,18 @@ export default function ShoppingPage() {
     }
 
     // Replace the items with the merged one (keep category from first item)
+    // A recipe row merged with one typed by hand stays a recipe row (so "Uppdatera från recept"
+    // keeps it in step), remembering the hand-typed part in details and `manual`.
+    const auto = suggestion.items.some(i => i.isAutoAdded)
+    const extras = mergedExtras(suggestion.suggestedName, suggestion.items)
     store.replaceShoppingItems(suggestion.items.map(i => i.id), {
       name: suggestion.suggestedName,
+      ...extras,
+      manual: auto ? extras.manual : undefined,
       amount: mergedAmount,
       unit: mergedUnit,
       category: suggestion.items[0].category,
-      isAutoAdded: suggestion.items[0].isAutoAdded,
+      isAutoAdded: auto,
       dishIds: [...new Set(suggestion.items.flatMap(i => i.dishIds ?? []))],
       isPurchased: false,
       isExcluded: false,
@@ -211,12 +311,16 @@ export default function ShoppingPage() {
     if (mergeItems.length < 2) return
 
     const { amount, unit } = computeMergedAmount(mergeItems, settings.unitConversions)
+    const auto = mergeItems.some(i => i.isAutoAdded)
+    const extras = mergedExtras(merge.name, mergeItems)
     store.replaceShoppingItems(mergeItems.map(i => i.id), {
       name: merge.name,
+      ...extras,
+      manual: auto ? extras.manual : undefined,
       amount,
       unit,
       category: merge.category,
-      isAutoAdded: mergeItems[0].isAutoAdded,
+      isAutoAdded: auto,
       dishIds: [...new Set(mergeItems.flatMap(i => i.dishIds ?? []))],
       isPurchased: false,
       isExcluded: false,
@@ -303,12 +407,26 @@ export default function ShoppingPage() {
     refreshPrices(items, icaStore.id)
   }, [week.id, icaStore.id, items.length > 0]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Rows the user added (or said "Köp" to) that the AI struck out as "finns nog hemma": put them back.
+  useEffect(() => {
+    const patches = Object.fromEntries(items
+      .filter(i => !i.isExcluded && !i.isPurchased && wanted(i))
+      .map(i => [i.id, unskipPatch(i)] as const)
+      .filter((e): e is [string, Partial<ShoppingItem>] => !!e[1]))
+    if (Object.keys(patches).length) store.patchShoppingItems(week.id, patches)
+  }, [items]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const activeItems = items.filter(i => !i.isExcluded)
   const purchasedCount = activeItems.filter(i => i.isPurchased).length
   const progressPct = activeItems.length ? Math.round((purchasedCount / activeItems.length) * 100) : 0
 
   const waitingIds = useMemo(() => new Set(guesses.map(g => g.item.id)), [guesses])
-  const cmp = useMemo(() => compareStores(items, waitingIds, icaStore.id), [items, waitingIds, icaStore.id])
+  const withFees = !!settings.compareWithFees
+  const cmp = useMemo(
+    () => compareStores(items, waitingIds, icaStore.id,
+      withFees ? (s, total) => feeBreakdown(feesOf(settings, s), total).total : undefined),
+    [items, waitingIds, icaStore.id, withFees, settings],
+  )
   // The household's pick, else the cheapest store, else ICA.
   const shop: ShopId = settings.preferredShop ?? cmp.cheapest ?? 'ica'
   const icaRunning = icaJob.running && icaJob.weekId === week.id
@@ -445,7 +563,12 @@ export default function ShoppingPage() {
                     onDelete={() => removeItem(item)}
                     onUpdate={(p) => store.updateShoppingItem(item.id, p)}
                     mathemOpen={editingId === item.id}
-                    onMathemToggle={() => setEditingId(id => id === item.id ? null : item.id)}
+                    onMathemToggle={() => {
+                      // Editing a row's products means shopping here: don't let the
+                      // "cheapest" store switch under the user while they edit.
+                      if (!settings.preferredShop) updateSettings({ preferredShop: shop })
+                      setEditingId(id => id === item.id ? null : item.id)
+                    }}
                     inlineEditor={!wide}
                   />
                 ))}
@@ -463,8 +586,46 @@ export default function ShoppingPage() {
       {!wide && <RemovedSection items={allItems} />}
 
       {/* Add item — sticks above the tab bar on mobile so it stays in thumb reach */}
-      <div className="sticky bottom-28 md:bottom-6 z-10">
-        <div className="bg-white rounded-full shadow-[0_8px_24px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5 pl-4 flex items-center gap-2">
+      <div className="sticky bottom-28 md:bottom-6 z-10 space-y-2">
+        {pendingAdd && (() => {
+          const existing = items.find(i => i.id === pendingAdd.existingId)
+          if (!existing) return null
+          const from = existing.isAutoAdded
+            ? (existing.dishIds ?? []).map(id => dishNameById.get(id)).filter(Boolean).join(', ')
+            : ''
+          return (
+            <div role="alertdialog" aria-label="Finns redan på listan" className="bg-amber-50 border border-amber-200 rounded-3xl px-4 py-3 space-y-2 shadow-[0_8px_24px_rgba(21,23,26,0.10)]">
+              <p className="text-sm text-amber-900">
+                <span className="font-semibold">{existing.name}</span>
+                {(existing.amount || existing.unit) && <span> ({existing.amount} {existing.unit})</span>}
+                {' '}finns redan på listan{from ? ` från ${from}` : ''}. Slå ihop med »{pendingAdd.text}{newAmount.trim() ? `, ${newAmount.trim()} ${newUnit.trim()}` : ''}«?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => mergeIntoExisting(pendingAdd.text, existing)}
+                  className="text-xs bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-medium"
+                >
+                  Slå ihop
+                </button>
+                <button
+                  onClick={() => addSeparately(pendingAdd.text)}
+                  className="text-xs border border-amber-300 text-amber-800 hover:bg-amber-100 px-3 py-1.5 rounded-lg"
+                >
+                  Lägg till som egen rad
+                </button>
+                <button
+                  onClick={() => setPendingAdd(null)}
+                  className="text-xs text-amber-800 hover:underline px-2 py-1.5"
+                >
+                  Avbryt
+                </button>
+              </div>
+            </div>
+          )
+        })()}
+        <div className="bg-white rounded-[28px] md:rounded-full shadow-[0_8px_24px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5 flex flex-wrap md:flex-nowrap items-center gap-2">
+          {/* On mobile the name gets a full row; amount, unit and category share the row below */}
+          <div className="basis-full md:basis-auto md:flex-1 min-w-0 flex items-center gap-2 pl-2.5">
           <Plus className="w-[18px] h-[18px] text-ink-muted shrink-0" />
           <input
             type="text"
@@ -473,16 +634,41 @@ export default function ShoppingPage() {
             value={newItem}
             onChange={e => {
               setNewItem(e.target.value)
+              setPendingAdd(null)
               if (!newCatTouched) setNewCat(categoryFor(e.target.value, 'övrigt', settings.categoryOverrides))
             }}
             onKeyDown={e => e.key === 'Enter' && addManual()}
             className="flex-1 min-w-0 h-10 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none"
           />
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Mängd"
+            placeholder="Mängd"
+            value={newAmount}
+            onChange={e => setNewAmount(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && addManual()}
+            className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
+          />
+          <input
+            type="text"
+            list="shopping-units"
+            aria-label="Enhet"
+            placeholder="Enhet"
+            value={newUnit}
+            onChange={e => setNewUnit(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && addManual()}
+            className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
+          />
+          <datalist id="shopping-units">
+            {UNIT_OPTIONS.map(u => <option key={u} value={u} />)}
+          </datalist>
           <select
             aria-label="Kategori"
             value={newCat}
             onChange={e => { setNewCat(e.target.value as ShoppingCategory); setNewCatTouched(true) }}
-            className="h-10 max-w-[120px] rounded-full bg-canvas px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-300"
+            className="h-10 flex-1 md:flex-none min-w-0 md:max-w-[140px] rounded-full bg-canvas px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-300"
           >
             {CATEGORY_ORDER.map(c => (
               <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
@@ -545,6 +731,8 @@ function MergeSuggestionsPanel({
                     {(item.amount || item.unit) && (
                       <span className="text-ink-faint ml-1">({item.amount} {item.unit})</span>
                     )}
+                    {!item.isAutoAdded && <span className="text-ink-faint ml-1">· tillagd för hand</span>}
+                    {item.details?.length ? <span className="text-ink-faint ml-1">· {item.details.join(', ')}</span> : null}
                   </span>
                 ))}
                 {s.suggestedAmount && (
@@ -755,12 +943,17 @@ function ShoppingItemRow({
             <span className={`text-[15px] font-medium truncate ${item.isPurchased ? 'line-through text-ink-faint' : 'text-ink'}`}>
               {item.name}
             </span>
-            {(item.amount || item.unit) && (
+            {(item.amount || item.unit) && (item.isPurchased || !isSteppable(item.amount)) && (
               <span className={`text-[13px] whitespace-nowrap ${item.isPurchased ? 'text-ink-faint' : 'text-ink-muted'}`}>
                 {item.amount} {item.unit}
               </span>
             )}
           </span>
+          {item.details?.length && !item.isPurchased ? (
+            <span className="block text-[12px] leading-snug text-ink-muted mt-0.5 truncate" title={item.details.join(' · ')}>
+              {item.details.join(' · ')}
+            </span>
+          ) : null}
           {recipeNames.length > 0 && !item.isPurchased && (
             <span className="flex flex-wrap gap-1 mt-1">
               {recipeNames.map(name => (
@@ -774,6 +967,11 @@ function ShoppingItemRow({
             </span>
           )}
         </button>
+      )}
+
+      {/* Quantity stepper */}
+      {!editing && !item.isPurchased && (
+        <QuantityStepper item={item} onUpdate={onUpdate} />
       )}
 
       {/* Actions */}
@@ -809,6 +1007,47 @@ function ShoppingItemRow({
           : pending && <p className="pl-[52px] pb-2 -mt-1 text-[12px] text-ink-faint">{pending}</p>
     )}
     </AnimatedDiv>
+    </div>
+  )
+}
+
+function QuantityStepper({
+  item, onUpdate,
+}: {
+  item: ShoppingItem
+  onUpdate: (p: Partial<ShoppingItem>) => void
+}) {
+  const current = parseFloat(item.amount.replace(',', '.'))
+  const numeric = !isNaN(current)
+  // Free-text amounts ("en näve") can't be stepped; edit them by tapping the name
+  if (!isSteppable(item.amount)) return null
+
+  const value = numeric ? current : 0
+  const step  = amountStep(item.unit, value)
+
+  function change(dir: 1 | -1) {
+    const next = Math.max(0, value + dir * amountStep(item.unit, dir < 0 ? value - 0.0001 : value))
+    if (next === 0) onUpdate({ amount: '', unit: '' })
+    else onUpdate({ amount: formatAmount(next), unit: item.unit || 'st' })
+  }
+
+  return (
+    <div className="flex items-center shrink-0 rounded-full bg-canvas text-sm">
+      <button
+        onClick={() => change(-1)}
+        disabled={value <= 0}
+        aria-label={`Minska mängd ${item.name}`}
+        className="w-8 h-8 rounded-full text-ink-muted hover:text-ink hover:bg-line-soft disabled:opacity-30"
+      >−</button>
+      <span className="min-w-[1.75rem] px-0.5 text-center text-[13px] font-medium text-ink tabular-nums whitespace-nowrap">
+        {numeric ? `${formatAmount(value)}${item.unit ? ` ${item.unit}` : ''}` : '–'}
+      </span>
+      <button
+        onClick={() => change(1)}
+        aria-label={`Öka mängd ${item.name}`}
+        title={`+${formatAmount(step)} ${item.unit || 'st'}`}
+        className="w-8 h-8 rounded-full text-ink-muted hover:text-ink hover:bg-line-soft"
+      >+</button>
     </div>
   )
 }

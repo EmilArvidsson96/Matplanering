@@ -68,6 +68,25 @@ export interface Dish {
   /** AI results saved on the recipe so they survive reloads and other devices. */
   ai?: DishAiData
   yieldUnit?: string          // what the recipe yields, e.g. "bullar", "limpor"; empty = portioner
+  /** Picture chosen by the user. Wins over `autoImage`. */
+  imageUrl?: string
+  /** Picture found automatically (recipe page or image search). */
+  autoImage?: DishAutoImage
+}
+
+export interface DishAutoImage {
+  /** Empty when nothing good was found (retried after a while). */
+  url: string
+  source?: 'recipe' | 'search'
+  /** Page the picture comes from. */
+  pageUrl?: string
+  /** Other pictures that passed the checks, best first — offered in the editor. */
+  alternatives?: string[]
+  /** Name + link it was found for; a change triggers a new search. */
+  key: string
+  at: string   // ISO date
+  /** Search version it was made with (missing = 1), see AUTO_IMAGE_VERSION. */
+  v?: number
 }
 
 export interface RecipeImprovement {
@@ -134,6 +153,14 @@ export interface ShoppingItem {
   unit: string
   category: ShoppingCategory
   isAutoAdded: boolean
+  /**
+   * The texts this row was made from when they say more than the name
+   * ("färsk hackad koriander", "Arla eko mellanmjölk 1,5 %"). The name is the
+   * simple form the stores are searched for; these keep the details.
+   */
+  details?: string[]
+  /** Also wanted by hand: the row stays when no recipe needs it any more. */
+  manual?: boolean
   dishIds: string[]   // dishes this item came from (multiple if merged)
   isPurchased: boolean
   isExcluded: boolean
@@ -166,16 +193,24 @@ export interface IcaSnapshot {
   url?: string
 }
 
-export interface IcaSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+/** One more product bought for the same row, e.g. a second flavour. */
+export interface ExtraProduct<P> {
+  product: P
+  quantity: number
+}
+
+export interface IcaSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason' | 'extras'> {
   product: IcaSnapshot | null
+  extras?: ExtraProduct<IcaSnapshot>[]
   /** ICA store number the price is from. */
   store: string
 }
 
 export type WillysSnapshot = IcaSnapshot
 
-export interface WillysSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason'> {
+export interface WillysSuggestion extends Omit<MathemSuggestion, 'product' | 'saleAlt' | 'saleReason' | 'extras'> {
   product: WillysSnapshot | null
+  extras?: ExtraProduct<WillysSnapshot>[]
 }
 
 /** What we keep about a Mathem product on a shopping row (price = last seen). */
@@ -193,7 +228,10 @@ export interface MathemSuggestion {
   quantity: number
   /** Put in the cart. False = skip (not a product, not found, or the user said no). */
   include: boolean
-  source?: 'preference' | 'ai' | 'search' | 'manual'
+  /** More products for the same row (several kinds of the same thing), each with its own quantity. */
+  extras?: ExtraProduct<MathemSnapshot>[]
+  /** manual = the user picked it; match = matched to the product chosen in another store. */
+  source?: 'preference' | 'ai' | 'search' | 'manual' | 'match'
   /** Search query whose (locally cached) hits are the alternatives. */
   query: string
   note?: string
@@ -259,6 +297,10 @@ export interface AppSettings {
   icaStore?: { id: string; name: string }
   /** Store the "Fyll korg" button uses by default (last one used). */
   preferredShop?: ShopId
+  /** Delivery, picking and other fees per store, set by the household (defaults are estimates). */
+  storeFees?: Partial<Record<ShopId, StoreFees>>
+  /** Compare stores with fees included. */
+  compareWithFees?: boolean
   /** Things bought in a big pack and only when they run out, by ingredient key. */
   stockItems?: Record<string, StockItem>
   /** Ingredient keys where the user said no to "Gör till förrådsvara?". */
@@ -288,6 +330,17 @@ export interface StockItem {
 }
 
 export type ShopId = 'mathem' | 'ica' | 'willys'
+
+/** What a store charges on top of the products, in kr per order. */
+export interface StoreFees {
+  delivery: number
+  /** Plockavgift. */
+  picking: number
+  /** Other service fees (bag fee, small-order fee …). */
+  other: number
+  /** Free delivery from this cart total (kr), if the store has that. */
+  freeDeliveryOver?: number
+}
 
 export interface ShoppingRules {
   lactoseFree: boolean     // always lactose-free where a lactose-free variant exists

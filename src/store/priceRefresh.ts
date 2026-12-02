@@ -17,12 +17,18 @@ import { onIcaUpdate } from '../api/ica'
 import { fromIca } from '../api/shops'
 import { rulesFor, ruleQueries } from '../utils/productRules'
 
-type Priced = { include: boolean; quantity: number; product: { price: number } | null }
+type Priced = {
+  include: boolean
+  quantity: number
+  product: { price: number } | null
+  extras?: Array<{ product: { price: number }; quantity: number }>
+}
 
-/** What a row costs in a store, or null when it isn't bought there. */
+/** What a row costs in a store (extra products included), or null when it isn't bought there. */
 export function rowCost(s: Priced | undefined): number | null {
   if (!s?.include || !s.product || s.quantity <= 0 || !Number.isFinite(s.product.price)) return null
   return s.product.price * s.quantity
+    + (s.extras ?? []).reduce((sum, x) => sum + (Number.isFinite(x.product.price) ? x.product.price * x.quantity : 0), 0)
 }
 
 /** What a row costs: the highest price any store has for it (0 before any store has one). */
@@ -32,6 +38,11 @@ export function itemCost(item: ShoppingItem): number {
 
 const live = (i: ShoppingItem) => !i.isPurchased && !i.isExcluded && !i.deletedAt
 
+/** The row's product and any extra products bought for it. */
+function productIds<Id>(s: { product: { productId: Id } | null; extras?: Array<{ product: { productId: Id } }> }): Id[] {
+  return [s.product?.productId, ...(s.extras ?? []).map(x => x.product.productId)].filter((id): id is Id => id != null)
+}
+
 /** Ask every store again about the products on these rows (see the top of the file). */
 export function refreshPrices(items: ShoppingItem[], icaStore: string) {
   followIca(icaStore)
@@ -39,14 +50,15 @@ export function refreshPrices(items: ShoppingItem[], icaStore: string) {
   const ica: Array<{ q: string; cost: number }> = []
   for (const item of items.filter(live)) {
     const cost = itemCost(item)
-    const m = item.mathem?.product
-    if (m) void getMathemProduct(m.productId, cost)
+    if (item.mathem?.product) {
+      for (const id of productIds(item.mathem)) void getMathemProduct(id, cost)
+    }
     const w = item.willys
     if (w?.product) {
-      // The search the product came from (the job also searches with rule words).
-      const id = w.product.productId
-      const q = ruleQueries(w.query, rulesFor(item.name, item.category, rules)).find(q => cachedWillys(q)?.some(p => p.id === id)) ?? w.query
-      void searchWillys(q, 12, cost).catch(() => { /* the row keeps its price */ })
+      // The searches the products came from (the job also searches with rule words).
+      const qs = ruleQueries(w.query, rulesFor(item.name, item.category, rules))
+      const asked = new Set(productIds(w).map(id => qs.find(q => cachedWillys(q)?.some(p => p.id === id)) ?? w.query))
+      for (const q of asked) void searchWillys(q, 12, cost).catch(() => { /* the row keeps its price */ })
     }
     if (item.ica?.product && item.ica.store === icaStore) ica.push({ q: item.ica.query, cost })
   }
@@ -56,27 +68,37 @@ export function refreshPrices(items: ShoppingItem[], icaStore: string) {
 // ── New prices onto the rows ───────────────────────────────────────────────
 
 type Fresh = { price: number; onSale: boolean; offer?: string }
+type Snap = (MathemSnapshot | IcaSnapshot) & { offer?: string }
+
+/** The snapshot with the store's new price, or the same object when nothing changed. */
+function freshen<S extends Snap>(snap: S, changed: Map<string, Fresh>, withOffer: boolean): S {
+  const fresh = changed.get(String(snap.productId))
+  if (!fresh) return snap
+  const offer = withOffer ? fresh.offer : undefined
+  if (Object.is(snap.price, fresh.price) && snap.onSale === fresh.onSale && snap.offer === offer) return snap
+  return withOffer
+    ? { ...snap, price: fresh.price, onSale: fresh.onSale, offer }
+    : { ...snap, price: fresh.price, onSale: fresh.onSale }
+}
 
 function patchRows(field: 'mathem' | 'willys' | 'ica', changed: Map<string, Fresh>, icaStore?: string) {
   const ws = useWeekStore.getState()
   const weekId = ws.activeWeekId
   const week = ws.weeks[weekId]
   if (!week) return
+  const withOffer = field !== 'mathem'
   const patches: Record<string, Partial<ShoppingItem>> = {}
   for (const item of week.shoppingList) {
-    const s = item[field]
-    const p = s?.product
-    if (!s || !p || !live(item)) continue
-    if (field === 'ica' && (s as IcaSuggestion).store !== icaStore) continue
-    const fresh = changed.get(String(p.productId))
-    if (!fresh) continue
-    const offer = field === 'mathem' ? undefined : fresh.offer
-    const old = p as IcaSnapshot
-    if (Object.is(old.price, fresh.price) && old.onSale === fresh.onSale && old.offer === offer) continue
-    const product = field === 'mathem'
-      ? { ...(p as MathemSnapshot), price: fresh.price, onSale: fresh.onSale }
-      : { ...old, price: fresh.price, onSale: fresh.onSale, offer }
-    patches[item.id] = { [field]: { ...s, product } }
+    const s = item[field] as { product: Snap | null; extras?: Array<{ product: Snap; quantity: number }> } | undefined
+    if (!s?.product || !live(item)) continue
+    if (field === 'ica' && (s as unknown as IcaSuggestion).store !== icaStore) continue
+    const product = freshen(s.product, changed, withOffer)
+    const extras = s.extras?.map(x => {
+      const p = freshen(x.product, changed, withOffer)
+      return p === x.product ? x : { ...x, product: p }
+    })
+    if (product === s.product && (extras ?? []).every((x, i) => x === s.extras![i])) continue
+    patches[item.id] = { [field]: { ...s, product, ...(extras ? { extras } : {}) } }
   }
   if (Object.keys(patches).length) ws.patchShoppingItems(weekId, patches)
 }

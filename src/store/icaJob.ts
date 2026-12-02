@@ -10,14 +10,14 @@
  * background fetch refreshes them afterwards, the most expensive row first.
  */
 import { create } from 'zustand'
-import { useWeekStore } from './weekStore'
+import { useWeekStore, keepExtras } from './weekStore'
 import { useSettingsStore } from './settingsStore'
 import { useIcaPrefetch } from './icaPrefetch'
 import type { IcaSnapshot, IcaSuggestion, ProductPreference, ShoppingItem } from '../types'
 import { cachedIca } from '../api/ica'
 import { fromIca, type StoreProduct } from '../api/shops'
 import { matchProductsWithAi } from '../api/anthropic'
-import { ingredientKey, searchQuery, isNotAProduct, findPreference } from '../utils/productMatch'
+import { ingredientKey, searchQuery, isNotAProduct, findPreference, wanted } from '../utils/productMatch'
 import { rulesFor, passesRules, rankCandidates, ruleMiss, type AppliedRules } from '../utils/productRules'
 import { lookupByKey } from '../utils/stock'
 import { packsFor } from './mathemStore'
@@ -110,7 +110,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
   const save = (patches: Record<string, IcaSuggestion>) => {
     useWeekStore.getState().patchShoppingItems(
       weekId,
-      Object.fromEntries(Object.entries(patches).map(([id, ica]) => [id, { ica }])),
+      Object.fromEntries(Object.entries(patches).map(([id, ica]) => [id, { ica: keepExtras(weekId, id, 'ica', ica) }])),
     )
     useIcaJob.setState(s => {
       const pending = new Set(s.pending)
@@ -144,7 +144,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
           const list = top.get(e.item.id)!
           const cur = e.current ? list.findIndex(c => c.id === e.current!.id) + 1 : 0
           return {
-            itemId: e.item.id, name: e.item.name, amount: e.item.amount, unit: e.item.unit,
+            itemId: e.item.id, name: e.item.name, details: e.item.details, amount: e.item.amount, unit: e.item.unit, wanted: wanted(e.item) || undefined,
             current: cur || undefined,
             candidates: list.map((c, n) => ({ id: n + 1, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, offer: c.offer, tags: c.tags })),
           }
@@ -156,6 +156,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[]) {
           if (!m) { local(e); continue }
           const list = top.get(e.item.id)!
           const product = m.productId != null ? list[m.productId - 1] : undefined
+          if (!product && wanted(e.item)) { local(e); continue }
           if (!product) {
             patches[e.item.id] = { ...pick(e, e.current ?? list[0], 'ai', {}, 1), include: false, note: m.reason || 'AI föreslår att hoppa över' }
             continue

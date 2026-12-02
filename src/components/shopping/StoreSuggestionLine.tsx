@@ -14,12 +14,17 @@ import { buyModeOf } from '../../store/shoppingActions'
 import { BuyModePicker } from './MathemSuggestionLine'
 import { useSettingsStore } from '../../store/settingsStore'
 import { findPreference } from '../../utils/productMatch'
+import { useWeekStore } from '../../store/weekStore'
+import { matchAcross } from '../../store/crossMatch'
+import { ExtrasSummary, ExtrasEditor, AddExtraButton, addExtra, withoutExtra } from './ExtraProducts'
+import CrossMatchButtons from './CrossMatchButtons'
 
 const SOURCE_LABEL: Record<NonNullable<Suggestion['source']>, string> = {
   preference: 'Som förra gången',
   ai: 'AI-val',
   search: 'Bästa träffen enligt reglerna',
   manual: 'Ditt val',
+  match: 'Matchad',
 }
 
 type Suggestion = IcaSuggestion | WillysSuggestion
@@ -108,6 +113,7 @@ export default function StoreSuggestionLine({ adapter, item, onUpdate, open, onT
               {s.note}
             </span>
           )}
+          {s.include && <ExtrasSummary extras={s.extras} />}
         </span>
         {s.include && p && (
           <span className="text-[13px] text-ink-muted whitespace-nowrap shrink-0">
@@ -172,10 +178,13 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
   function choose(p: StoreProduct) {
     const snap = adapter.snapshot(p)
     adapter.learn(item.name, snap)
+    const quantity = mode === 'stock' ? 1 : fixed ?? packsFor(item, p.packSize, s.quantity || 1)
     set({
-      product: snap, include: true, source: 'manual', note: undefined, query,
-      quantity: mode === 'stock' ? 1 : fixed ?? packsFor(item, p.packSize, s.quantity || 1),
+      product: snap, include: true, source: 'manual', note: undefined, query, quantity,
+      extras: withoutExtra(s.extras, snap.productId),
     })
+    // The same product in the other stores, unless they have the household's own choice.
+    matchAcross({ weekId: useWeekStore.getState().activeWeekId, item, from: adapter.field, product: snap, quantity })
   }
 
   return (
@@ -188,7 +197,7 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
             type="checkbox"
             checked={s.include}
             disabled={!s.product}
-            onChange={e => set({ include: e.target.checked, quantity: Math.max(s.quantity, 1) })}
+            onChange={e => set({ include: e.target.checked, quantity: Math.max(s.quantity, 1), source: 'manual', note: undefined })}
             className="w-4 h-4 accent-brand-600"
           />
           Lägg i korgen
@@ -196,7 +205,7 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
         {s.include && s.product && (
           <div className="flex items-center gap-1">
             <button
-              onClick={() => set(s.quantity <= 1 ? { include: false } : { quantity: s.quantity - 1 })}
+              onClick={() => set(s.quantity <= 1 ? { include: false, source: 'manual' } : { quantity: s.quantity - 1 })}
               aria-label="Färre"
               className="w-9 h-9 rounded-full bg-canvas hover:bg-line flex items-center justify-center"
             ><Minus className="w-4 h-4" /></button>
@@ -209,6 +218,10 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
           </div>
         )}
       </div>
+
+      <ExtrasEditor extras={s.extras} onChange={extras => set({ extras })} />
+
+      <CrossMatchButtons item={item} from={adapter.field} product={s.include ? s.product : null} quantity={s.quantity} />
 
       <div className="flex items-center gap-1.5 bg-canvas rounded-full pl-3 pr-1">
         <Search className="w-4 h-4 text-ink-faint shrink-0" />
@@ -234,10 +247,10 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
           {hits.map(h => {
             const chosen = h.id === s.product?.productId
             return (
-              <li key={h.id}>
+              <li key={h.id} className="flex items-center gap-1">
                 <button
                   onClick={() => choose(h)}
-                  className={`w-full flex items-center gap-2 px-1 py-1.5 text-left rounded-lg ${chosen ? 'bg-brand-50' : 'hover:bg-canvas'}`}
+                  className={`flex-1 min-w-0 flex items-center gap-2 px-1 py-1.5 text-left rounded-lg ${chosen ? 'bg-brand-50' : 'hover:bg-canvas'}`}
                 >
                   {h.imageUrl
                     ? <img src={h.imageUrl} alt="" loading="lazy" className="w-9 h-9 object-contain rounded-lg bg-white shrink-0" />
@@ -252,6 +265,13 @@ export function StoreRowEditor({ adapter, item, onUpdate, onClose }: {
                     {h.price.toFixed(2)} kr
                   </span>
                 </button>
+                {s.product && !chosen && (
+                  <AddExtraButton
+                    name={h.name}
+                    added={!!s.extras?.some(x => x.product.productId === h.id)}
+                    onAdd={() => set({ extras: addExtra(s.extras, adapter.snapshot(h)) })}
+                  />
+                )}
               </li>
             )
           })}

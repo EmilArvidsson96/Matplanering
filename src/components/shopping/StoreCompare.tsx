@@ -9,7 +9,11 @@ import { useMathemJob, learnChoice } from '../../store/mathemStore'
 import { useIcaJob, learnIcaChoice } from '../../store/icaJob'
 import { useWillysJob, learnWillysChoice } from '../../store/willysJob'
 import { useIcaPrefetch, missingCount } from '../../store/icaPrefetch'
+import { useSettingsStore } from '../../store/settingsStore'
+import { matchAllAcross } from '../../store/crossMatch'
 import { rowCost } from '../../store/priceRefresh'
+import { feesOf, feeBreakdown, hasOwnFees } from '../../utils/storeFees'
+import type { StoreFees } from '../../types'
 
 export { rowCost }
 
@@ -48,12 +52,21 @@ export interface Comparison {
   priced: Record<ShopId, number>
   /** Rows each store has an answer for (product or "not found"). */
   answered: Record<ShopId, number>
+  /** Each store's fees for its own cart (0 when fees aren't counted). */
+  fees: Record<ShopId, number>
   /** Compared stores, cheapest first (empty until two stores can be compared). */
   ranking: ShopId[]
   cheapest: ShopId | null
 }
 
-export function compareStores(items: ShoppingItem[], waiting: Set<string>, icaStore: string): Comparison {
+/**
+ * `feeFor` gives a store's fees for a cart of that size; when set, fees count
+ * in the ranking (they're paid once per order, so they can turn the result).
+ */
+export function compareStores(
+  items: ShoppingItem[], waiting: Set<string>, icaStore: string,
+  feeFor?: (shop: ShopId, cartTotal: number) => number,
+): Comparison {
   const rows = items.filter(i => !i.isPurchased && !i.isExcluded && !i.deletedAt && !waiting.has(i.id))
   const priced = perShop(), answered = perShop(), own = perShop()
   const costs = rows.map(item => {
@@ -73,8 +86,12 @@ export function compareStores(items: ShoppingItem[], waiting: Set<string>, icaSt
   const common = costs.filter(r => compared.every(s => r.cost[s] != null)) as Comparison['common']
   const total = perShop()
   for (const r of common) for (const s of compared) total[s] += r.cost[s]
-  const ranking = compared.length >= 2 && common.length ? [...compared].sort((a, b) => total[a] - total[b]) : []
-  return { rows, compared, common, total, own, priced, answered, ranking, cheapest: ranking[0] ?? null }
+  const fees = perShop()
+  if (feeFor) for (const s of SHOPS) fees[s] = priced[s] ? feeFor(s, own[s]) : 0
+  const ranking = compared.length >= 2 && common.length
+    ? [...compared].sort((a, b) => (total[a] + fees[a]) - (total[b] + fees[b]))
+    : []
+  return { rows, compared, common, total, own, priced, answered, fees, ranking, cheapest: ranking[0] ?? null }
 }
 
 /**
@@ -89,6 +106,10 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
   onShop: (s: ShopId) => void
   icaStore: { id: string; name: string }
 }) {
+  const { settings, update } = useSettingsStore()
+  const withFees = !!settings.compareWithFees
+  const [showFees, setShowFees] = useState(false)
+  const [matching, setMatching] = useState<string | null>(null)
   const mathemJob = useMathemJob()
   const icaJob = useIcaJob()
   const willysJob = useWillysJob()
@@ -123,17 +144,36 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
     mathem: mathemBusy ? `Hämtar priser… ${cmp.answered.mathem} av ${n}` : counted('mathem'),
   }
   const loading = SHOPS.some(s => busy[s])
+  /** A store's fees for its whole cart (free delivery depends on the cart total). */
+  const feeOf = (s: ShopId) => feeBreakdown(feesOf(settings, s), cmp.own[s])
   const [first, second] = cmp.ranking
-  const diff = first && second ? cmp.total[second] - cmp.total[first] : 0
+  // cmp.fees is 0 for every store unless fees are counted.
+  const diff = first && second ? (cmp.total[second] + cmp.fees[second]) - (cmp.total[first] + cmp.fees[first]) : 0
 
   // The chosen store's cart.
   const sugOf = (i: ShoppingItem) => suggestionOf(i, shop, icaStore.id)
   const chosen = cmp.rows.filter(i => rowCost(sugOf(i)) != null)
   const cartTotal = chosen.reduce((s, i) => s + rowCost(sugOf(i))!, 0)
+  const cartFees = feeBreakdown(feesOf(settings, shop), cartTotal)
+  // Rows where the household chose the product in this store: those can be matched in the others.
+  const chosenHere = cmp.rows.filter(i => {
+    const s = sugOf(i)
+    return s?.product && s.include && (s.source === 'manual' || s.source === 'preference')
+  }).length
+  async function matchOthers() {
+    setMatching('Matchar…')
+    const n = await matchAllAcross(weekId, items, shop)
+    setMatching(n ? `${n} produkter matchade i de andra butikerna.` : 'Inget nytt att matcha: de andra butikerna har redan era val eller saknar motsvarighet.')
+  }
   const unanswered = cmp.rows.length - cmp.answered[shop]
-  const lines = () => chosen.map(i => {
+  // One cart line per product, extras included (several kinds under one row).
+  const lines = () => chosen.flatMap(i => {
     const sug = sugOf(i)!
-    return { productId: sug.product!.productId, quantity: sug.quantity, label: i.name }
+    return [
+      { productId: sug.product!.productId, quantity: sug.quantity, label: i.name },
+      ...(sug.extras ?? []).filter(x => x.quantity > 0)
+        .map(x => ({ productId: x.product.productId, quantity: x.quantity, label: `${i.name} (${x.product.name})` })),
+    ]
   })
 
   function learnAll() {
@@ -187,7 +227,14 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
         <h2 className="text-[15px] font-semibold">
           {cmp.cheapest && !loading ? 'Billigast den här veckan' : 'Jämför butiker'}
         </h2>
-        <span className="text-[12px] text-ink-muted">Tryck för att välja butik</span>
+        <button
+          onClick={() => update({ compareWithFees: !withFees })}
+          aria-pressed={withFees}
+          title="Räkna med leverans-, plock- och serviceavgifter"
+          className={`h-8 px-3 rounded-full text-[12px] font-semibold shrink-0 transition-colors ${withFees ? 'bg-ink text-white' : 'bg-canvas text-ink-soft hover:bg-line'}`}
+        >
+          {withFees ? '✓ Inkl. avgifter' : 'Inkl. avgifter'}
+        </button>
       </div>
 
       <div role="radiogroup" aria-label="Handla på" className="space-y-1.5">
@@ -214,9 +261,19 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
                 </span>
                 <span className="block text-[11.5px] text-ink-muted truncate">{status[id]}</span>
               </span>
-              <span className="text-[19px] leading-tight font-bold tabular-nums whitespace-nowrap">
-                {inCommon ? kr(cmp.total[id]) : cmp.priced[id] ? kr(cmp.own[id]) : '–'}
-              </span>
+              {(() => {
+                const goods = inCommon ? cmp.total[id] : cmp.own[id]
+                const fee = feeOf(id).total
+                if (!inCommon && !cmp.priced[id]) return <span className="text-[19px] leading-tight font-bold">–</span>
+                return (
+                  <span className="text-right shrink-0">
+                    <span className="block text-[19px] leading-tight font-bold tabular-nums whitespace-nowrap">{kr(withFees ? goods + fee : goods)}</span>
+                    <span className="block text-[11px] text-ink-muted tabular-nums whitespace-nowrap">
+                      {withFees ? `varor ${kr(goods)}` : fee ? `+ ${kr(fee)} avgifter` : 'inga avgifter'}
+                    </span>
+                  </span>
+                )
+              })()}
             </button>
           )
         })}
@@ -229,9 +286,29 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
               {diff >= 1
                 ? <><span className="font-semibold text-ink">{name(first)} är {kr(diff)} billigare</span> än {name(second)} för </>
                 : `${name(first)} och ${name(second)} kostar lika mycket för `}
-              samma {cmp.common.length} varor. Leveransavgift ingår inte.
+              samma {cmp.common.length} varor. {withFees ? 'Avgifterna ingår.' : 'Avgifter ingår inte.'}
             </>}
       </p>
+
+      <div>
+        <button
+          onClick={() => setShowFees(v => !v)}
+          aria-expanded={showFees}
+          className="flex items-center gap-1 text-[12.5px] font-semibold text-brand-700"
+        >
+          {showFees ? 'Dölj avgifter' : 'Avgifter per butik'}
+          <ChevronDown className={`w-4 h-4 transition-transform ${showFees ? 'rotate-180' : ''}`} />
+        </button>
+        {showFees && (
+          <FeesEditor
+            name={name}
+            fees={s => feesOf(settings, s)}
+            own={s => hasOwnFees(settings, s)}
+            cartOf={s => cmp.own[s]}
+            onChange={(s, f) => update({ storeFees: { ...settings.storeFees, [s]: f } })}
+          />
+        )}
+      </div>
 
       {cmp.common.length > 0 && cmp.compared.length >= 2 && (
         <div>
@@ -272,6 +349,10 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
         <p className="text-[13px]">
           <span className="font-semibold">Korg på {name(shop)}:</span>{' '}
           {chosen.length} varor · ca {kr(cartTotal)}
+          {chosen.length > 0 && cartFees.total > 0 && (
+            <span className="text-ink-muted"> + {kr(cartFees.total)} avgifter = <span className="font-semibold text-ink">{kr(cartTotal + cartFees.total)}</span></span>
+          )}
+          {chosen.length > 0 && cartFees.freeDelivery && <span className="text-brand-700"> · fri leverans</span>}
           {unanswered > 0 && !busy[shop] && <span className="text-ink-muted"> · {unanswered} utan förslag</span>}
         </p>
         {error && (
@@ -305,6 +386,16 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
               Försök igen för {unanswered}
             </button>
           )}
+          {chosenHere > 0 && SHOPS.some(s => s !== shop) && (
+            <button
+              onClick={matchOthers}
+              disabled={matching === 'Matchar…'}
+              title={`Hitta samma produkter som era val på ${name(shop)} i de andra butikerna, så att jämförelsen gäller samma varor`}
+              className="h-10 px-4 rounded-full bg-canvas hover:bg-line disabled:opacity-50 text-sm font-medium"
+            >
+              {matching === 'Matchar…' ? 'Matchar…' : `Matcha övriga butiker mot ${name(shop)}`}
+            </button>
+          )}
           {!busy[shop] && (
             <button
               onClick={() => start({ refresh: true })}
@@ -315,6 +406,7 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
             </button>
           )}
         </div>
+        {matching && matching !== 'Matchar…' && <p role="status" className="text-xs text-ink-muted">{matching}</p>}
         <BookmarkletHelp sent={sent} site={site} storeName={name(shop)} />
       </div>
     </section>
@@ -355,6 +447,59 @@ export function BookmarkletHelp({ sent, site, storeName, what = 'korgen' }: {
           Med Claude: tryck "Kopiera till Claude" och klistra in i Claude-appen. Dina val sparas och används nästa gång.
         </p>
       )}
+    </div>
+  )
+}
+
+/** Delivery, picking and other fees per store, editable (the defaults are estimates). */
+function FeesEditor({ name, fees, own, cartOf, onChange }: {
+  name: (s: ShopId) => string
+  fees: (s: ShopId) => StoreFees
+  own: (s: ShopId) => boolean
+  cartOf: (s: ShopId) => number
+  onChange: (s: ShopId, f: StoreFees) => void
+}) {
+  const fields: Array<[keyof StoreFees, string]> = [
+    ['delivery', 'Leverans'], ['picking', 'Plock'], ['other', 'Övrigt'], ['freeDeliveryOver', 'Fri leverans från'],
+  ]
+  return (
+    <div className="mt-2 space-y-3">
+      {SHOPS.map(s => {
+        const f = fees(s)
+        const b = feeBreakdown(f, cartOf(s))
+        return (
+          <div key={s} className="space-y-1.5">
+            <p className="text-[13px] font-semibold">
+              {name(s)}{' '}
+              <span className="font-normal text-ink-muted">
+                {kr(b.total)} för den här korgen{b.freeDelivery ? ' (fri leverans)' : ''}{own(s) ? '' : ' · uppskattat, ändra till era avgifter'}
+              </span>
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {fields.map(([key, label]) => (
+                <label key={key} className="text-[11px] text-ink-muted">
+                  {label}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={f[key] ?? ''}
+                    placeholder="–"
+                    onChange={e => {
+                      const v = e.target.value === '' ? undefined : Math.max(0, Number(e.target.value))
+                      onChange(s, { ...f, [key]: key === 'freeDeliveryOver' ? v : v ?? 0 })
+                    }}
+                    className="cell mt-0.5 text-base md:text-sm tabular-nums"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      <p className="text-[11.5px] text-ink-muted">
+        Kr per beställning. Leveransen kostar ofta olika beroende på tid, så skriv det ni brukar betala. ICA:s avgifter bestäms av varje butik.
+      </p>
     </div>
   )
 }
