@@ -4,6 +4,8 @@ import { useWeekStore } from '../store/weekStore'
 import { useLibraryStore } from '../store/libraryStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useGameStore } from '../store/gameStore'
+import { useAiUsage, flushAiUsage } from '../store/aiUsage'
+import { useAiMemory, aiMemoryDirty, loadAiMemory, saveAiMemory } from '../store/aiMemory'
 import { migrateWeek, migrateDishCategories } from '../utils/weekUtils'
 import type { AppSettings, LibraryData, WeekPlan } from '../types'
 import type { GameData } from '../types/game'
@@ -23,6 +25,8 @@ export function useAutoSave() {
   const libraryStore  = useLibraryStore()
   const settingsStore = useSettingsStore()
   const gameStore     = useGameStore()
+  const aiUsagePending = useAiUsage(s => s.pending.length > 0)
+  const aiMemoryUnsaved = useAiMemory(aiMemoryDirty)
 
   const inFlightRef = useRef(false)
 
@@ -82,6 +86,15 @@ export function useAutoSave() {
         settingsStore.markClean(newSha)
       }
 
+      // The AI log and saved AI choices. A failure here doesn't touch the
+      // save status: nothing the user made is lost, and it's retried next round.
+      try {
+        await flushAiUsage()
+        await saveAiMemory()
+      } catch (e) {
+        console.warn('Kunde inte spara AI-loggen eller sparade AI-val', e)
+      }
+
       setStatus('saved')
       setSaveError(null)
     } catch (e) {
@@ -95,6 +108,7 @@ export function useAutoSave() {
 
   const isDirty =
     weekStore.dirtyWeeks.size > 0 || libraryStore.isDirty || settingsStore.isDirty || gameStore.isDirty
+    || aiUsagePending || aiMemoryUnsaved
 
   useEffect(() => {
     if (!isDirty) return
@@ -165,6 +179,9 @@ export async function loadInitialData() {
   const libraryStore  = useLibraryStore.getState()
   const settingsStore = useSettingsStore.getState()
   const gameStore     = useGameStore.getState()
+
+  // Saved AI choices: not needed to show the app, so they load alongside.
+  void loadAiMemory()
 
   // Load game data
   try {

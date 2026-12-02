@@ -11,6 +11,7 @@ import { useWillysJob, learnWillysChoice } from '../../store/willysJob'
 import { useIcaPrefetch } from '../../store/icaPrefetch'
 import { useSettingsStore } from '../../store/settingsStore'
 import { matchAllAcross } from '../../store/crossMatch'
+import { recordOutcomes } from '../../store/aiMemory'
 import { feesOf, feeBreakdown, hasOwnFees } from '../../utils/storeFees'
 import type { StoreFees } from '../../types'
 
@@ -187,6 +188,8 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
   })
 
   function learnAll() {
+    // Sending the basket settles the AI's picks in this store: kept or changed (see the model test in aiMemory.ts).
+    recordOutcomes(shop, cmp.rows.map(sugOf))
     for (const i of chosen) {
       if (shop === 'ica') learnIcaChoice(i.name, i.ica!.product!, true)
       else if (shop === 'willys') learnWillysChoice(i.name, i.willys!.product!, true)
@@ -410,7 +413,7 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
             <button
               onClick={() => start({ refresh: true })}
               className="h-10 px-3 rounded-full text-sm text-ink-muted hover:text-ink"
-              title="Matcha om alla varor (behåller inlärda val)"
+              title="Matcha om alla varor och fråga AI:n på nytt (behåller dina egna val)"
             >
               Hämta om alla
             </button>

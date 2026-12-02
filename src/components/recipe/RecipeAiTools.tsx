@@ -71,7 +71,13 @@ function SplitTool({ dish, onClose }: { dish: Dish; onClose: () => void }) {
   function apply() {
     if (!steps) return
     const next: RecipeStep[] = steps.map(text => ({ id: uuid(), text }))
-    updateDish(dish.id, { instructions: next })
+    // Save the result against the new instructions too, so opening the tool
+    // again shows these steps instead of asking the AI to split them once more.
+    const latest = useLibraryStore.getState().dishes.find(d => d.id === dish.id) ?? dish
+    updateDish(dish.id, {
+      instructions: next,
+      ai: { ...latest.ai, split: { hash: splitInputHash({ ...latest, instructions: next }), steps, at: new Date().toISOString() } },
+    })
     pageRef.current ? pageRef.current.close() : onClose()
   }
 

@@ -1,8 +1,11 @@
 /** Anthropic API — calls the Messages API directly from the browser. */
 
-import type { AiModel, AppSettings, Dish, RecipeImprovement, ShoppingCategory, ShoppingItem } from '../types'
+import type { AiFeature, AiModel, AppSettings, Dish, RecipeImprovement, ShopId, ShoppingCategory, ShoppingItem } from '../types'
 import { CATEGORY_ORDER, CATEGORY_LABELS } from '../data/categories'
 import { LEX_BY_NAME } from '../data/ingredientLexicon'
+import { recordAiUsage } from '../store/aiUsage'
+import { modelRecord } from '../store/aiMemory'
+import { pickModel } from '../utils/modelTest'
 
 const MODEL_IDS: Record<AiModel, string> = {
   haiku: 'claude-haiku-4-5',
@@ -18,13 +21,124 @@ const ANTHROPIC_HEADERS = (apiKey: string) => ({
 })
 
 /** Shared error extraction for non-2xx responses. */
-async function throwApiError(res: Response): Promise<never> {
+async function apiError(res: Response): Promise<Error> {
   let detail = res.status.toString()
   try {
     const err = await res.json() as { error?: { message?: string } }
     if (err.error?.message) detail += ' — ' + err.error.message
   } catch { /* ignore */ }
-  throw new Error(`Anthropic-anrop misslyckades: ${detail}`)
+  return new Error(`Anthropic-anrop misslyckades: ${detail}`)
+}
+
+interface ToolDef { name: string; description: string; input_schema: unknown }
+
+interface ToolCall {
+  feature: AiFeature
+  apiKey: string
+  model: string
+  maxTokens: number
+  system: string
+  tool: ToolDef
+  /** The user message: text, or content blocks (images + text). */
+  content: string | unknown[]
+  /** Rows, items or images the call covers (for the usage log). */
+  items?: number
+  store?: ShopId
+}
+
+/**
+ * Models that reject a forced tool call (a 400). They get the tool's schema
+ * as a structured JSON answer instead, with thinking off ("between_tools" is
+ * Sonnet 5.5's thinking-off setting), like the forced calls on the others.
+ */
+const NO_FORCED_TOOL = new Set(['claude-sonnet-5-5'])
+
+/** A tool schema as structured outputs accept it: every object closed, no numeric or length limits, unions as anyOf. */
+function strictSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(strictSchema)
+  if (!schema || typeof schema !== 'object') return schema
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(schema)) {
+    if (['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems'].includes(k)) continue
+    out[k] = k === 'properties' && v && typeof v === 'object'
+      ? Object.fromEntries(Object.entries(v).map(([name, p]) => [name, strictSchema(p)]))
+      : strictSchema(v)
+  }
+  if (Array.isArray(out.type)) {
+    out.anyOf = (out.type as string[]).map(type => ({ type }))
+    delete out.type
+  }
+  if (out.type === 'object') out.additionalProperties = false
+  return out
+}
+
+function requestBody(c: ToolCall): Record<string, unknown> {
+  const messages = [{ role: 'user', content: c.content }]
+  if (NO_FORCED_TOOL.has(c.model)) {
+    return {
+      model: c.model,
+      max_tokens: c.maxTokens,
+      system: `${c.system}\n\nSvara med JSON enligt schemat. ${c.tool.description}`,
+      thinking: { type: 'between_tools' },
+      output_config: { format: { type: 'json_schema', schema: strictSchema(c.tool.input_schema) } },
+      messages,
+    }
+  }
+  return {
+    model: c.model,
+    max_tokens: c.maxTokens,
+    system: c.system,
+    tools: [c.tool],
+    tool_choice: { type: 'tool', name: c.tool.name },
+    messages,
+  }
+}
+
+/**
+ * One forced tool call to the Messages API (or a structured JSON answer, see
+ * NO_FORCED_TOOL). Every call is logged with its token counts
+ * (ai-usage/YYYY-MM.json in the data repo), failures included.
+ * Returns the tool input, or undefined when the model gave none.
+ */
+async function callTool<T>(c: ToolCall): Promise<T | undefined> {
+  const started = Date.now()
+  const base = { feature: c.feature, store: c.store, model: c.model, items: c.items }
+  let res: Response
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: ANTHROPIC_HEADERS(c.apiKey),
+      body: JSON.stringify(requestBody(c)),
+    })
+  } catch (e) {
+    recordAiUsage({ ...base, error: e instanceof Error ? e.message : String(e), ms: Date.now() - started })
+    throw e
+  }
+  if (!res.ok) {
+    const err = await apiError(res)
+    recordAiUsage({ ...base, error: err.message, ms: Date.now() - started })
+    throw err
+  }
+  const data = await res.json() as {
+    content: Array<{ type: string; name?: string; input?: unknown; text?: string }>
+    stop_reason?: string
+    usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
+  }
+  recordAiUsage({
+    ...base,
+    input: data.usage?.input_tokens,
+    output: data.usage?.output_tokens,
+    cacheWrite: data.usage?.cache_creation_input_tokens,
+    cacheRead: data.usage?.cache_read_input_tokens,
+    ms: Date.now() - started,
+    stopReason: data.stop_reason && data.stop_reason !== (NO_FORCED_TOOL.has(c.model) ? 'end_turn' : 'tool_use') ? data.stop_reason : undefined,
+  })
+  if (NO_FORCED_TOOL.has(c.model)) {
+    // A refusal or a cut-off answer may not be valid JSON; the callers then fall back as for no answer.
+    const text = data.content.find(b => b.type === 'text')?.text
+    try { return text ? JSON.parse(text) as T : undefined } catch { return undefined }
+  }
+  return data.content.find(b => b.type === 'tool_use' && b.name === c.tool.name)?.input as T | undefined
 }
 
 // ── Result cache ──────────────────────────────────────────────────────────
@@ -158,7 +272,6 @@ export async function cleanupShoppingList(
     throw new Error('Ingen API-nyckel angiven. Lägg till den under Inställningar.')
   }
 
-  const model = MODEL_IDS[settings.aiModel ?? 'haiku']
   const payload = items.map(i => ({
     id: i.id,
     name: i.name,
@@ -167,47 +280,20 @@ export async function cleanupShoppingList(
     category: i.category,
   }))
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 4096,
-      system: SYSTEM_PROMPT(),
-      tools: [CLEANUP_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_cleanup' },
-      messages: [
-        {
-          role: 'user',
-          content: `Här är inköpslistan:\n${JSON.stringify(payload, null, 2)}`,
-        },
-      ],
-    }),
+  const result = await callTool<Partial<AiCleanupResult>>({
+    feature: 'cleanup',
+    apiKey,
+    model: MODEL_IDS[settings.aiModel ?? 'haiku'],
+    maxTokens: 4096,
+    system: SYSTEM_PROMPT(),
+    tool: CLEANUP_TOOL,
+    content: `Här är inköpslistan:\n${JSON.stringify(payload)}`,
+    items: items.length,
   })
-
-  if (!res.ok) {
-    let detail = res.status.toString()
-    try {
-      const err = await res.json() as { error?: { message?: string } }
-      if (err.error?.message) detail += ' — ' + err.error.message
-    } catch { /* ignore */ }
-    throw new Error(`Anthropic-anrop misslyckades: ${detail}`)
-  }
-
-  const data = await res.json() as {
-    content: Array<{ type: string; name?: string; input?: unknown }>
-  }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_cleanup')
-  if (!toolUse?.input) {
+  if (!result) {
     throw new Error('AI returnerade inget giltigt svar.')
   }
 
-  const result = toolUse.input as Partial<AiCleanupResult>
   const validCat = (c: unknown): c is ShoppingCategory =>
     typeof c === 'string' && (CATEGORIES as string[]).includes(c)
 
@@ -304,7 +390,6 @@ export async function calibrateFromReceipts(
     throw new Error('Ladda upp minst en bild på ett kvitto.')
   }
 
-  const model = MODEL_IDS[settings.calibrationModel ?? 'sonnet']
   const overrides = settings.costOverrides ?? {}
   const lexPayload = [...LEX_BY_NAME.values()].map(e => ({
     name: e.name,
@@ -320,42 +405,21 @@ export async function calibrateFromReceipts(
     text: `Här är ingredienslexikonet (namn + nuvarande pris SEK/kg):\n${JSON.stringify(lexPayload)}`,
   })
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 8192,
-      system: CALIBRATION_SYSTEM_PROMPT,
-      tools: [CALIBRATION_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_calibration' },
-      messages: [{ role: 'user', content }],
-    }),
+  const input = await callTool<{ calibrations?: unknown[] }>({
+    feature: 'calibrate',
+    apiKey,
+    model: MODEL_IDS[settings.calibrationModel ?? 'sonnet'],
+    maxTokens: 8192,
+    system: CALIBRATION_SYSTEM_PROMPT,
+    tool: CALIBRATION_TOOL,
+    content,
+    items: images.length,
   })
-
-  if (!res.ok) {
-    let detail = res.status.toString()
-    try {
-      const err = await res.json() as { error?: { message?: string } }
-      if (err.error?.message) detail += ' — ' + err.error.message
-    } catch { /* ignore */ }
-    throw new Error(`Anthropic-anrop misslyckades: ${detail}`)
-  }
-
-  const data = await res.json() as {
-    content: Array<{ type: string; name?: string; input?: unknown }>
-  }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_calibration')
-  if (!toolUse?.input) {
+  if (!input) {
     throw new Error('AI returnerade inget giltigt svar.')
   }
 
-  const raw = (toolUse.input as { calibrations?: unknown[] }).calibrations ?? []
+  const raw = input.calibrations ?? []
   const proposals: CalibrationProposal[] = []
   for (const c of raw) {
     if (typeof c !== 'object' || c === null) continue
@@ -444,40 +508,28 @@ export async function splitInstructions(
   const hash = splitInputHash(dish)
   if (!opts.force) {
     // Result saved on the recipe (synced to every device) wins over the local cache.
-    if (dish.ai?.split?.hash === hash) return dish.ai.split.steps
-    const cached = readCache<string[]>(cacheKey, hash)
-    if (cached) return cached
+    const saved = dish.ai?.split?.hash === hash ? dish.ai.split.steps : readCache<string[]>(cacheKey, hash)
+    if (saved) {
+      recordAiUsage({ feature: 'split', saved: true, items: 1 })
+      return saved
+    }
   }
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: ANTHROPIC_HEADERS(apiKey),
-    body: JSON.stringify({
-      model: MODEL_IDS.sonnet,
-      max_tokens: 8192,
-      system: SPLIT_SYSTEM_PROMPT,
-      tools: [SPLIT_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_steps' },
-      messages: [
-        {
-          role: 'user',
-          content: `Här är receptet:\n${JSON.stringify(payload, null, 2)}`,
-        },
-      ],
-    }),
+  const input = await callTool<{ steps?: unknown }>({
+    feature: 'split',
+    apiKey,
+    model: MODEL_IDS.sonnet,
+    maxTokens: 8192,
+    system: SPLIT_SYSTEM_PROMPT,
+    tool: SPLIT_TOOL,
+    content: `Här är receptet:\n${JSON.stringify(payload)}`,
+    items: 1,
   })
-
-  if (!res.ok) await throwApiError(res)
-
-  const data = await res.json() as {
-    content: Array<{ type: string; name?: string; input?: unknown }>
-  }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_steps')
-  if (!toolUse?.input) {
+  if (!input) {
     throw new Error('AI returnerade inget giltigt svar.')
   }
 
-  const raw = (toolUse.input as { steps?: unknown }).steps
+  const raw = input.steps
   if (!Array.isArray(raw)) {
     throw new Error('AI returnerade inget giltigt svar.')
   }
@@ -556,41 +608,28 @@ export async function suggestRecipeImprovements(
   if (!opts.force) {
     // Suggestions saved on the recipe are kept even after notes change (e.g.
     // when some of them were added), so they're always available again.
-    const saved = dish.ai?.improvements?.items
-    if (saved?.length) return saved
-    const cached = readCache<RecipeImprovement[]>(cacheKey, hash)
-    if (cached) return cached
+    const saved = dish.ai?.improvements?.items?.length ? dish.ai.improvements.items : readCache<RecipeImprovement[]>(cacheKey, hash)
+    if (saved) {
+      recordAiUsage({ feature: 'improve', saved: true, items: 1 })
+      return saved
+    }
   }
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: ANTHROPIC_HEADERS(apiKey),
-    body: JSON.stringify({
-      model: MODEL_IDS.sonnet,
-      max_tokens: 4096,
-      system: IMPROVE_SYSTEM_PROMPT,
-      tools: [IMPROVE_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_improvements' },
-      messages: [
-        {
-          role: 'user',
-          content: `Här är receptet:\n${JSON.stringify(payload, null, 2)}`,
-        },
-      ],
-    }),
+  const input = await callTool<{ improvements?: unknown[] }>({
+    feature: 'improve',
+    apiKey,
+    model: MODEL_IDS.sonnet,
+    maxTokens: 4096,
+    system: IMPROVE_SYSTEM_PROMPT,
+    tool: IMPROVE_TOOL,
+    content: `Här är receptet:\n${JSON.stringify(payload)}`,
+    items: 1,
   })
-
-  if (!res.ok) await throwApiError(res)
-
-  const data = await res.json() as {
-    content: Array<{ type: string; name?: string; input?: unknown }>
-  }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_improvements')
-  if (!toolUse?.input) {
+  if (!input) {
     throw new Error('AI returnerade inget giltigt svar.')
   }
 
-  const raw = (toolUse.input as { improvements?: unknown[] }).improvements ?? []
+  const raw = input.improvements ?? []
   const improvements: RecipeImprovement[] = []
   for (const c of raw) {
     if (typeof c !== 'object' || c === null) continue
@@ -707,33 +746,18 @@ export async function extractRecipeWithAi(
     throw new Error('Kunde inte tolka receptet på sidan. Lägg till en Anthropic API-nyckel under Inställningar så kan AI tolka okända sajter.')
   }
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: ANTHROPIC_HEADERS(apiKey),
-    body: JSON.stringify({
-      model: MODEL_IDS[settings.aiModel ?? 'haiku'],
-      max_tokens: 8192,
-      system: RECIPE_EXTRACT_SYSTEM,
-      tools: [RECIPE_EXTRACT_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_recipe' },
-      messages: [
-        {
-          role: 'user',
-          content: `URL: ${url}\n\nHTML:\n${simplifyHtmlForAi(html)}`,
-        },
-      ],
-    }),
+  const r = await callTool<Partial<AiRecipeExtraction> & { found?: boolean }>({
+    feature: 'recipe',
+    apiKey,
+    model: MODEL_IDS[settings.aiModel ?? 'haiku'],
+    maxTokens: 8192,
+    system: RECIPE_EXTRACT_SYSTEM,
+    tool: RECIPE_EXTRACT_TOOL,
+    content: `URL: ${url}\n\nHTML:\n${simplifyHtmlForAi(html)}`,
+    items: 1,
   })
+  if (!r) throw new Error('AI returnerade inget giltigt svar.')
 
-  if (!res.ok) await throwApiError(res)
-
-  const data = await res.json() as {
-    content: Array<{ type: string; name?: string; input?: unknown }>
-  }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_recipe')
-  if (!toolUse?.input) throw new Error('AI returnerade inget giltigt svar.')
-
-  const r = toolUse.input as Partial<AiRecipeExtraction> & { found?: boolean }
   const strList = (v: unknown) =>
     Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map(s => s.trim()) : []
   const optStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
@@ -781,6 +805,8 @@ export interface ProductMatch {
   /** An extrapris candidate that would be an acceptable swap (the user confirms it). */
   saleAlternativeId: number | null
   reason?: string
+  /** Model that answered (set by matchProductsWithAi, not by the AI). */
+  model?: string
 }
 
 const MATCH_TOOL = {
@@ -843,10 +869,33 @@ const OFFERS_TEXT = `
 
 Extrapriser: om productId inte är på extrapris men en annan kandidat är det, och den är ett godtagbart byte (samma sorts vara, följer huvudreglerna, rimlig förpackningsstorlek), sätt saleAlternativeId till den kandidaten och förklara kort i reason. Användaren får själv godkänna bytet. Annars null.`
 
+/**
+ * Bump when MATCH_SYSTEM or the match input changes in a way that should
+ * make the store jobs ask again instead of reusing saved AI choices.
+ */
+const MATCH_PROMPT_VERSION = 1
+
+/**
+ * What a saved AI product choice depends on: prompt version, the product-matching
+ * model setting and the household rules the AI was given. A choice is reused
+ * only while this is unchanged. With "Automatiskt" every tried model's choices
+ * are reused, whichever model made them.
+ */
+export function matchRulesSignature(settings: AppSettings): string {
+  return `v${MATCH_PROMPT_VERSION}:${settings.matchModel ?? 'auto'}:${hashInputs(rulesText(settings))}`
+}
+
+/** The model for one product-matching call: the setting, or with "Automatiskt" the model test's pick. */
+function matchModel(settings: AppSettings): string {
+  const chosen = settings.matchModel ?? 'auto'
+  return chosen === 'auto' ? pickModel(modelRecord()) : chosen
+}
+
 /** One AI call per chunk of items; returns a match for every input item it answered. */
 export async function matchProductsWithAi(
   items: ProductMatchInput[],
   settings: AppSettings,
+  store: ShopId,
 ): Promise<ProductMatch[]> {
   const apiKey = settings.anthropicApiKey?.trim()
   if (!apiKey) throw new Error('Ingen API-nyckel angiven. Lägg till den under Inställningar.')
@@ -857,23 +906,19 @@ export async function matchProductsWithAi(
     + (rules ? `\n\nHushållets huvudregler:\n${rules}` : '')
     + (settings.shoppingRules?.preferOffers ? OFFERS_TEXT : '\n\nSätt alltid saleAlternativeId till null.')
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: ANTHROPIC_HEADERS(apiKey),
-    body: JSON.stringify({
-      model: MODEL_IDS[settings.aiModel ?? 'haiku'],
-      max_tokens: 8192,
-      system,
-      tools: [MATCH_TOOL],
-      tool_choice: { type: 'tool', name: 'submit_matches' },
-      messages: [{ role: 'user', content: `Inköpslista med kandidater:\n${JSON.stringify(items)}` }],
-    }),
+  const model = matchModel(settings)
+  const input = await callTool<{ matches?: ProductMatch[] }>({
+    feature: 'match',
+    store,
+    apiKey,
+    model,
+    maxTokens: 8192,
+    system,
+    tool: MATCH_TOOL,
+    content: `Inköpslista med kandidater:\n${JSON.stringify(items)}`,
+    items: items.length,
   })
-  if (!res.ok) await throwApiError(res)
-
-  const data = await res.json() as { content: Array<{ type: string; name?: string; input?: unknown }> }
-  const toolUse = data.content.find(c => c.type === 'tool_use' && c.name === 'submit_matches')
-  const raw = (toolUse?.input as { matches?: ProductMatch[] } | undefined)?.matches ?? []
+  const raw = input?.matches ?? []
 
   const byId = new Map(items.map(i => [i.itemId, i]))
   return raw.flatMap(m => {
@@ -892,6 +937,7 @@ export async function matchProductsWithAi(
       saleAlternativeId: valid ? alt : null,
       // The AI sometimes cites candidate numbers ("(id 1)", "kandidat 2"), which mean nothing to the user.
       reason: m.reason?.replace(/\s*\((?:id|kandidat)\s*\d+(?:\s*,[^)]*)?\)/gi, '').replace(/\s+/g, ' ').trim(),
+      model,
     }]
   })
 }

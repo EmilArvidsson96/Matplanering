@@ -3,6 +3,7 @@ import type { Ingredient, RecipeSiteRule, RecipeStep, ShoppingCategory } from '.
 import { categoryFor, classifyIngredient } from '../data/categories'
 import { extractRecipeWithAi } from '../api/anthropic'
 import { useSettingsStore } from '../store/settingsStore'
+import { recordAiUsage } from '../store/aiUsage'
 import { proxiedUrl } from '../api/proxy'
 
 // Any https page can be fetched. Parsing is tried in this order:
@@ -645,7 +646,11 @@ export async function fetchRecipeFromUrl(url: string): Promise<RecipeFetchResult
   if (learnedRule) {
     const r = fromRule(doc, learnedRule)
     const result = r && finish(r, 'learned')
-    if (result) return withInstructions(result)
+    if (result) {
+      // Read with selectors the AI found earlier: an AI call saved.
+      recordAiUsage({ feature: 'recipe', saved: true, items: 1 })
+      return withInstructions(result)
+    }
     // Rule no longer works (site redesign?) — fall through and let AI re-learn.
   }
 

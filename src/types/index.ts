@@ -237,6 +237,27 @@ export interface MathemSuggestion {
   saleAlt?: MathemSnapshot
   saleReason?: string
   matchedAt: string
+  /** The AI decision behind a source 'ai' row, so the app can see whether it was kept. */
+  ai?: AiDecision
+}
+
+/** One AI product decision (new or reused from ai-memory.json). */
+export interface AiDecision {
+  id: string
+  /** Model that made it (claude-haiku-4-5 or claude-haiku-5-5 while they are tested against each other). */
+  model: string
+  /** Product the AI picked, or null when it said to skip the row. */
+  productId: number | string | null
+  /** Extrapris alternative it offered (Mathem). */
+  altId?: number
+}
+
+/** Whether the household kept an AI decision when it sent the basket to the store. */
+export interface AiOutcome {
+  model: string
+  store: ShopId
+  ok: boolean
+  at: string               // ISO time
 }
 
 export interface UnitConversion {
@@ -276,6 +297,8 @@ export interface AppSettings {
   unitConversions: UnitConversion[]
   anthropicApiKey?: string
   aiModel?: AiModel
+  /** Model for picking store products: 'auto' (default) tries several and favours the cheapest that does well (utils/modelTest.ts), or a model id. */
+  matchModel?: string
   calibrationModel?: AiModel
   costOverrides?: Record<string, number>  // lexicon canonical name → calibrated SEK/kg
   recipeSiteRules?: Record<string, RecipeSiteRule>  // hostname (no www.) → learned scraping rule
@@ -371,4 +394,60 @@ export interface RecipeSiteRule {
 
 export interface LibraryData {
   dishes: Dish[]
+}
+
+/** The app's AI features, as logged in ai-usage/YYYY-MM.json. */
+export type AiFeature = 'match' | 'cleanup' | 'calibrate' | 'split' | 'improve' | 'recipe'
+
+/**
+ * One AI event: a call to the Anthropic API, or (saved: true) work answered
+ * from earlier AI results instead of a new call. Saved per month in the data repo.
+ */
+export interface AiUsageRecord {
+  id: string
+  at: string               // ISO timestamp
+  feature: AiFeature
+  /** Store, for product matching. */
+  store?: ShopId
+  /** Exact model id. Not set when saved is true. */
+  model?: string
+  /** Token counts from the API response. */
+  input?: number
+  output?: number
+  cacheWrite?: number
+  cacheRead?: number
+  /** Rows, items or images the event covered. */
+  items?: number
+  /** Answered from saved AI results, no API call. `items` says how many. */
+  saved?: boolean
+  /** Why the call failed. */
+  error?: string
+  /** How long the call took, in ms. */
+  ms?: number
+  /** Set when the response stopped for another reason than the expected tool call. */
+  stopReason?: string
+}
+
+/**
+ * The AI's product choice for an ingredient in one store, kept so the next
+ * shopping list can reuse it instead of asking again. Saved in ai-memory.json.
+ */
+export interface AiProductMemory {
+  /** Chosen product, or null when the AI said not to buy it. */
+  productId: number | string | null
+  name?: string
+  packSize?: string
+  /** Packs the AI chose, for the amount and unit below. */
+  quantity: number
+  amount: string
+  unit: string
+  reason?: string
+  /** Candidate ids the AI saw. Kept when it skipped the row or chose a product that breaks a rule. */
+  seen?: Array<number | string>
+  /** Decision id and model, carried onto rows that reuse it (see AiDecision). */
+  id?: string
+  model?: string
+  /** Signature of the prompt, model and household rules the choice was made under. */
+  rules: string
+  at: string               // ISO time
 }
