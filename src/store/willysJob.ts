@@ -5,16 +5,19 @@
  * a few searches at a time, then rules, earlier choices and AI pick a product.
  */
 import { create } from 'zustand'
+import { v4 as uuid } from 'uuid'
 import { useWeekStore, keepExtras } from './weekStore'
 import { useSettingsStore } from './settingsStore'
-import type { ProductPreference, ShoppingItem, WillysSnapshot, WillysSuggestion } from '../types'
+import type { AiDecision, ProductPreference, ShoppingItem, WillysSnapshot, WillysSuggestion } from '../types'
 import { searchWillys } from '../api/willys'
 import type { StoreProduct } from '../api/shops'
-import { matchProductsWithAi } from '../api/anthropic'
+import { matchProductsWithAi, matchRulesSignature } from '../api/anthropic'
 import { ingredientKey, searchQuery, isNotAProduct, findPreference, wanted } from '../utils/productMatch'
 import { rulesFor, ruleQueries, passesRules, rankCandidates, ruleMiss, type AppliedRules } from '../utils/productRules'
 import { lookupByKey } from '../utils/stock'
 import { packsFor } from './mathemStore'
+import { loadAiMemory, recallMatch, rememberMatch, rememberedPacks, decisionOf } from './aiMemory'
+import { recordAiUsage } from './aiUsage'
 import { itemCost } from './priceRefresh'
 
 interface WillysJob {
@@ -73,21 +76,28 @@ export const useWillysJob = create<WillysJob>((set, get) => ({
     if (items.length === 0) return
     for (const i of items) tried.add(i.id)
     set({ running: true, weekId, pending: new Set(items.map(i => i.id)), total: items.length, error: null })
-    run(weekId, items).finally(() => set({ running: false, pending: new Set() }))
+    const stats = { saved: 0 }
+    run(weekId, items, !!opts?.refresh, stats).finally(() => {
+      if (stats.saved) recordAiUsage({ feature: 'match', store: 'willys', saved: true, items: stats.saved })
+      set({ running: false, pending: new Set() })
+    })
   },
 }))
 
 /**
  * Per row, cheapest first: not a product → search (with rule words) →
- * earlier Willys choice that follows the rules → AI for new ingredients
- * (if there is a key) → best hit by the rules. Every row starts at once: the
- * product index answers what it has, and Willys' queue (api/willys.ts) asks
- * for the rest, unindexed first, then the most expensive row first.
+ * earlier Willys choice that follows the rules → the AI's earlier choice
+ * (unless refresh) → AI for new ingredients (if there is a key) → best hit by
+ * the rules. Every row starts at once: the product index answers what it has,
+ * and Willys' queue (api/willys.ts) asks for the rest, unindexed first, then
+ * the most expensive row first.
  */
-async function run(weekId: string, items: ShoppingItem[]) {
+async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stats: { saved: number }) {
+  await loadAiMemory()
   const { settings } = useSettingsStore.getState()
   const hasAi = !!settings.anthropicApiKey?.trim()
   const matchedAt = new Date().toISOString()
+  const rulesSig = matchRulesSignature(settings)
 
   const save = (patches: Record<string, WillysSuggestion>) => {
     useWeekStore.getState().patchShoppingItems(
@@ -113,6 +123,34 @@ async function run(weekId: string, items: ShoppingItem[]) {
     const best = e.current && passesRules(e.current, e.rules) ? e.current : rankCandidates(e.candidates, e.rules)[0]
     save({ [e.item.id]: pick(e, best, best.id === e.current?.id ? 'preference' : 'search', e.stock ? {} : { note: ruleMiss(best, e.rules) }) })
   }
+  /** The row's suggestion from an AI decision (new or saved): a product, or skip when none. */
+  const decided = (e: Entry, top: StoreProduct[], product: StoreProduct | undefined, reason: string | undefined, aiQty: number, ai?: AiDecision): WillysSuggestion => {
+    if (!product) return { ...pick(e, e.current ?? top[0], 'ai', {}, 1), include: false, note: reason || 'AI föreslår att hoppa över', ...(ai ? { ai } : {}) }
+    const kept = e.current?.id === product.id
+    return pick(e, product, kept ? 'preference' : 'ai', {
+      note: kept ? undefined : e.current ? `Bytt från ${e.current.name}: ${reason ?? 'följer reglerna'}` : reason,
+      ...(ai && !kept ? { ai } : {}),
+    }, aiQty)
+  }
+  /** Reuse the AI's earlier choice for this ingredient if it still holds (see aiMemory.ts). */
+  const recall = (e: Entry): boolean => {
+    if (refresh) return false
+    const m = recallMatch('willys', e.item, rulesSig, wanted(e.item))
+    if (!m) return false
+    const top = rankCandidates(e.candidates, e.rules).slice(0, 8)
+    const product = m.productId == null ? undefined
+      : e.candidates.find(c => c.id === String(m.productId)) ?? e.candidates.find(c => c.name === m.name)
+    if (m.productId != null && !product) return false
+    // A skip, or a pick that breaks a rule, holds only while no new candidate has turned up that could do better.
+    const unseen = (c: StoreProduct) => !m.seen?.includes(c.id)
+    if (!product && top.some(unseen)) return false
+    if (product && !passesRules(product, e.rules) && top.some(c => passesRules(c, e.rules) && unseen(c))) return false
+    // A row the household asked for is never skipped; like after a new AI answer, rank it locally.
+    if (!product && wanted(e.item)) local(e)
+    else save({ [e.item.id]: decided(e, top, product, m.reason, rememberedPacks(m, e.item.amount, e.item.unit), decisionOf(m, product?.id ?? null)) })
+    stats.saved++
+    return true
+  }
 
   const forAi: Entry[] = []
   await Promise.all(items.map(async item => {
@@ -133,6 +171,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
         stock: !!lookupByKey(item.name, s.stockItems)?.[1],
       }
       if (current && passesRules(current, rules)) return local(entry)
+      if (recall(entry)) return
       if (hasAi) forAi.push(entry)
       else local(entry)
     } catch (e) {
@@ -157,7 +196,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
           current: cur || undefined,
           candidates: list.map((c, n) => ({ id: n + 1, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, offer: c.offer, tags: c.tags })),
         }
-      }), useSettingsStore.getState().settings)
+      }), useSettingsStore.getState().settings, 'willys')
       const byId = new Map(matches.map(m => [m.itemId, m]))
       const patches: Record<string, WillysSuggestion> = {}
       for (const e of chunk) {
@@ -165,15 +204,15 @@ async function run(weekId: string, items: ShoppingItem[]) {
         if (!m) { local(e); continue }
         const list = top.get(e.item.id)!
         const product = m.productId != null ? list[m.productId - 1] : undefined
-        if (!product && wanted(e.item)) { local(e); continue }
-        if (!product) {
-          patches[e.item.id] = { ...pick(e, e.current ?? list[0], 'ai', {}, 1), include: false, note: m.reason || 'AI föreslår att hoppa över' }
-          continue
-        }
-        const kept = e.current?.id === product.id
-        patches[e.item.id] = pick(e, product, kept ? 'preference' : 'ai', {
-          note: kept ? undefined : e.current ? `Bytt från ${e.current.name}: ${m.reason ?? 'följer reglerna'}` : m.reason,
-        }, m.quantity)
+        const ai: AiDecision = { id: uuid(), model: m.model ?? '', productId: product?.id ?? null }
+        if (!product && wanted(e.item)) local(e)
+        else patches[e.item.id] = decided(e, list, product, m.reason, m.quantity, ai)
+        rememberMatch('willys', e.item, wanted(e.item), {
+          productId: product?.id ?? null, name: product?.name, packSize: product?.packSize,
+          quantity: product ? m.quantity : 0, amount: e.item.amount, unit: e.item.unit, reason: m.reason,
+          seen: !product || !passesRules(product, e.rules) ? list.map(c => c.id) : undefined,
+          id: ai.id, model: ai.model, rules: rulesSig, at: new Date().toISOString(),
+        })
       }
       save(patches)
     } catch (err) {

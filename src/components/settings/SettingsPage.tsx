@@ -4,6 +4,8 @@ import { DEFAULT_CONVERSIONS } from '../../utils/unitConversions'
 import type { AiModel } from '../../types'
 import ReceiptCalibration from './ReceiptCalibration'
 import ShoppingRulesSection from './ShoppingRulesSection'
+import AiUsageSection from './AiUsageSection'
+import { MATCH_TEST_MODELS, MODEL_LABEL } from '../../utils/modelTest'
 import { AboutVersion } from '../whatsnew/WhatsNew'
 
 export default function SettingsPage() {
@@ -240,8 +242,23 @@ export default function SettingsPage() {
               <option value="opus">Opus (mest kapabel)</option>
             </select>
           </div>
+          <div className="flex items-center gap-3">
+            <label className="text-sm text-ink-muted flex-1">Modell för produktval</label>
+            <select
+              value={settings.matchModel ?? 'auto'}
+              onChange={e => update({ matchModel: e.target.value })}
+              className="field bg-white focus:outline-none focus:ring-2 focus:ring-brand-300"
+            >
+              <option value="auto">Automatiskt</option>
+              {[...MATCH_TEST_MODELS, 'claude-opus-4-7'].map(m => (
+                <option key={m} value={m}>{MODEL_LABEL[m] ?? m}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
+
+      <AiUsageSection />
 
       <ShoppingRulesSection />
 

@@ -6,14 +6,17 @@
  * app, and the results are part of the week, so they survive reloads.
  */
 import { create } from 'zustand'
+import { v4 as uuid } from 'uuid'
 import { useWeekStore, keepExtras } from './weekStore'
 import { useSettingsStore } from './settingsStore'
-import type { MathemSnapshot, MathemSuggestion, ProductPreference, ShoppingItem } from '../types'
+import type { AiDecision, MathemSnapshot, MathemSuggestion, ProductPreference, ShoppingItem } from '../types'
 import { searchMathem, getMathemProduct, type MathemProduct } from '../api/mathem'
-import { matchProductsWithAi } from '../api/anthropic'
+import { matchProductsWithAi, matchRulesSignature } from '../api/anthropic'
 import { ingredientKey, searchQuery, isNotAProduct, findPreference, estimatePacks, wanted } from '../utils/productMatch'
 import { rulesFor, ruleQueries, passesRules, rankCandidates, ruleMiss, type AppliedRules } from '../utils/productRules'
 import { lookupByKey } from '../utils/stock'
+import { loadAiMemory, recallMatch, rememberMatch, rememberedPacks, decisionOf } from './aiMemory'
+import { recordAiUsage } from './aiUsage'
 import { itemCost } from './priceRefresh'
 
 interface MathemJob {
@@ -71,23 +74,30 @@ export const useMathemJob = create<MathemJob>((set, get) => ({
     if (items.length === 0) return
     for (const i of items) tried.add(i.id)
     set({ running: true, weekId, pending: new Set(items.map(i => i.id)), total: items.length, error: null })
-    run(weekId, items).finally(() => set({ running: false, pending: new Set() }))
+    const stats = { saved: 0 }
+    run(weekId, items, !!opts?.refresh, stats).finally(() => {
+      if (stats.saved) recordAiUsage({ feature: 'match', store: 'mathem', saved: true, items: stats.saved })
+      set({ running: false, pending: new Set() })
+    })
   },
 }))
 
 /**
  * Per row, cheapest first (see docs/mathem-cart.md):
  * not a product → stock item → earlier choice that follows the rules →
- * rule-aware search + local ranking → AI only for new ingredients.
+ * rule-aware search + local ranking → the AI's earlier choice (unless
+ * refresh) → AI only for new ingredients.
  * Every row starts at once: the product index answers what it has, and
  * Mathem's queue (api/mathem.ts) asks for the rest, unindexed first, then
  * the most expensive row first.
  */
-async function run(weekId: string, items: ShoppingItem[]) {
+async function run(weekId: string, items: ShoppingItem[], refresh: boolean, stats: { saved: number }) {
+  await loadAiMemory()
   const { settings } = useSettingsStore.getState()
   const learned = settings.productPreferences
   const hasAi = !!settings.anthropicApiKey?.trim()
   const matchedAt = new Date().toISOString()
+  const rulesSig = matchRulesSignature(settings)
 
   const save = (patches: Record<string, MathemSuggestion>) => {
     useWeekStore.getState().patchShoppingItems(
@@ -128,6 +138,41 @@ async function run(weekId: string, items: ShoppingItem[]) {
     save({ [e.item.id]: pick(e, best, source, { note: ruleMiss(best, e.rules), ...offerFor(e, best) }) })
   }
 
+  /** The row's suggestion from an AI decision (new or saved): a product, or skip when none. */
+  const decided = (e: Entry, product: MathemProduct | undefined, reason: string | undefined, aiQty: number, alt?: MathemProduct, ai?: AiDecision): MathemSuggestion => {
+    if (!product) return { ...pick(e, e.current ?? e.candidates[0], 'ai', {}, 1), include: false, note: reason || 'AI föreslår att hoppa över', ...(ai ? { ai } : {}) }
+    const kept = e.current?.id === product.id
+    return pick(e, product, kept ? 'preference' : 'ai', {
+      note: kept ? undefined : e.current ? `Bytt från ${e.current.name}: ${reason ?? 'följer reglerna'}` : reason,
+      ...(alt ? { saleAlt: snapshot(alt), saleReason: reason } : offerFor(e, product)),
+      ...(ai && !kept ? { ai } : {}),
+    }, aiQty)
+  }
+
+  /** Reuse the AI's earlier choice for this ingredient if it still holds (see aiMemory.ts). */
+  const recall = async (e: Entry, avoid: Set<number>): Promise<boolean> => {
+    if (refresh) return false
+    const m = recallMatch('mathem', e.item, rulesSig, wanted(e.item))
+    if (!m) return false
+    let product: MathemProduct | undefined
+    if (m.productId != null) {
+      const id = Number(m.productId)
+      if (avoid.has(id)) return false
+      product = e.candidates.find(c => c.id === id) ?? (await getMathemProduct(id, itemCost(e.item))) ?? undefined
+      if (!product) return false
+    }
+    // A skip, or a pick that breaks a rule, holds only while no new candidate has turned up that could do better.
+    const top = rankCandidates(e.candidates, e.rules).slice(0, 8)
+    const unseen = (c: MathemProduct) => !m.seen?.includes(c.id)
+    if (!product && top.some(unseen)) return false
+    if (product && !passesRules(product, e.rules) && top.some(c => passesRules(c, e.rules) && unseen(c))) return false
+    // A row the household asked for is never skipped; like after a new AI answer, rank it locally.
+    if (!product && wanted(e.item)) local(e)
+    else save({ [e.item.id]: decided(e, product, m.reason, rememberedPacks(m, e.item.amount, e.item.unit), undefined, decisionOf(m, product?.id ?? null)) })
+    stats.saved++
+    return true
+  }
+
   await Promise.all(items.map(async item => {
     const query = searchQuery(item.name)
     if (isNotAProduct(item.name, item.amount, item.unit)) return skip(item, query, 'Inte en vara')
@@ -161,6 +206,7 @@ async function run(weekId: string, items: ShoppingItem[]) {
 
       const entry: Entry = { item, query, candidates, current, rules, fixed }
       if (current && passesRules(current, rules)) return local(entry)
+      if (await recall(entry, avoid)) return
       // New ingredient (or the old choice breaks a rule): AI if available, else local ranking.
       if (hasAi) forAi.push(entry)
       else local(entry)
@@ -176,31 +222,31 @@ async function run(weekId: string, items: ShoppingItem[]) {
   for (let i = 0; i < forAi.length; i += AI_CHUNK) chunks.push(forAi.slice(i, i + AI_CHUNK))
   await Promise.all(chunks.map(async chunk => {
     try {
-      const matches = await matchProductsWithAi(chunk.map(({ item, candidates, current, rules }) => ({
+      const top = new Map(chunk.map(e => [e.item.id, rankCandidates(e.candidates, e.rules).slice(0, 8)]))
+      const matches = await matchProductsWithAi(chunk.map(({ item, current }) => ({
         itemId: item.id, name: item.name, details: item.details, amount: item.amount, unit: item.unit, wanted: wanted(item) || undefined,
         current: current?.id,
-        candidates: rankCandidates(candidates, rules).slice(0, 8)
+        candidates: top.get(item.id)!
           .map(c => ({ id: c.id, name: c.name, packSize: c.packSize, price: c.price, onSale: c.onSale, tags: c.tags })),
-      })), useSettingsStore.getState().settings)
+      })), useSettingsStore.getState().settings, 'mathem')
       const byId = new Map(matches.map(m => [m.itemId, m]))
       const patches: Record<string, MathemSuggestion> = {}
       for (const entry of chunk) {
-        const { item, candidates, current } = entry
+        const { item, candidates } = entry
         const m = byId.get(item.id)
         if (!m) { local(entry); continue }
         const product = m.productId != null ? candidates.find(c => c.id === m.productId) : undefined
+        const alt = product && m.saleAlternativeId != null ? candidates.find(c => c.id === m.saleAlternativeId) : undefined
+        const ai: AiDecision = { id: uuid(), model: m.model ?? '', productId: product?.id ?? null, ...(alt ? { altId: alt.id } : {}) }
         // A row the user wants is never skipped: fall back to the best hit by the rules.
-        if (!product && wanted(item)) { local(entry); continue }
-        if (!product) {
-          patches[item.id] = { ...pick(entry, current ?? candidates[0], 'ai', {}, 1), include: false, note: m.reason || 'AI föreslår att hoppa över' }
-          continue
-        }
-        const kept = current?.id === product.id
-        const alt = m.saleAlternativeId != null ? candidates.find(c => c.id === m.saleAlternativeId) : undefined
-        patches[item.id] = pick(entry, product, kept ? 'preference' : 'ai', {
-          note: kept ? undefined : current ? `Bytt från ${current.name}: ${m.reason ?? 'följer reglerna'}` : m.reason,
-          ...(alt ? { saleAlt: snapshot(alt), saleReason: m.reason } : offerFor(entry, product)),
-        }, m.quantity)
+        if (!product && wanted(item)) local(entry)
+        else patches[item.id] = decided(entry, product, m.reason, m.quantity, alt, ai)
+        rememberMatch('mathem', item, wanted(item), {
+          productId: product?.id ?? null, name: product?.name, packSize: product?.packSize,
+          quantity: product ? m.quantity : 0, amount: item.amount, unit: item.unit, reason: m.reason,
+          seen: !product || !passesRules(product, entry.rules) ? top.get(item.id)!.map(c => c.id) : undefined,
+          id: ai.id, model: ai.model, rules: rulesSig, at: new Date().toISOString(),
+        })
       }
       save(patches)
     } catch (e) {
