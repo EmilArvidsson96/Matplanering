@@ -129,6 +129,8 @@ export interface PlannedMeal {
   extraType?: ExtraType
   /** Day the extra cooking/baking is planned for ("YYYY-MM-DD"), optional. */
   plannedDate?: string
+  /** Taken off the shopping list on the Inköp page: its ingredients aren't bought this week. */
+  skipShopping?: boolean
 }
 
 export type ExtraType = 'frys' | 'bak'
@@ -162,6 +164,8 @@ export interface ShoppingItem {
   /** Also wanted by hand: the row stays when no recipe needs it any more. */
   manual?: boolean
   dishIds: string[]   // dishes this item came from (multiple if merged)
+  /** Recipe ingredients this row is made of, kept in step with the week's meals. */
+  sources?: ShoppingSource[]
   isPurchased: boolean
   isExcluded: boolean
   /** Why it's excluded: marked at home this week, always at home, or in stock. */
@@ -177,6 +181,15 @@ export interface ShoppingItem {
   ica?: IcaSuggestion
   /** Suggested Willys product (same idea as mathem; Willys prices are the same in every store online). */
   willys?: WillysSuggestion
+}
+
+/** One recipe ingredient behind a shopping row, scaled to the meal's portions. */
+export interface ShoppingSource {
+  mealId: string
+  dishId: string
+  name: string     // as written in the recipe
+  amount: number
+  unit: string
 }
 
 /** What we keep about an ICA Handla or Willys product on a shopping row (price = last seen). */
