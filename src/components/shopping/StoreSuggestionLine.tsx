@@ -7,7 +7,7 @@ import { searchWillys, cachedWillys, onWillysUpdate } from '../../api/willys'
 import { fromIca, type StoreProduct } from '../../api/shops'
 import { icaCandidates, icaSnapshot, learnIcaChoice } from '../../store/icaJob'
 import { useIcaPrefetch } from '../../store/icaPrefetch'
-import { itemCost } from '../../store/priceRefresh'
+import { itemCost, rowCost, formatKr } from '../../store/priceRefresh'
 import { willysSnapshot, learnWillysChoice } from '../../store/willysJob'
 import { packsFor } from '../../store/mathemStore'
 import { buyModeOf } from '../../store/shoppingActions'
@@ -71,8 +71,6 @@ export const WILLYS_ADAPTER: StoreAdapter = {
   learn: (name, p) => learnWillysChoice(name, p, false),
 }
 
-const kr = (n: number) => Number.isFinite(n) ? `${Math.round(n)} kr` : ''
-
 /** The ICA or Willys product suggested for one shopping row, shown under its name. */
 export default function StoreSuggestionLine({ adapter, item, onUpdate, open, onToggle, inlineEditor, other }: {
   adapter: StoreAdapter
@@ -117,7 +115,7 @@ export default function StoreSuggestionLine({ adapter, item, onUpdate, open, onT
         </span>
         {s.include && p && (
           <span className="text-[13px] text-ink-muted whitespace-nowrap shrink-0">
-            {s.quantity} st{Number.isFinite(p.price) ? ` · ${kr(p.price * s.quantity)}` : ''}
+            {s.quantity} st{rowCost(s) != null ? ` · ${formatKr(rowCost(s)!)}` : ''}
             {other && <span className="block text-[11px] text-right text-ink-faint">{other}</span>}
           </span>
         )}

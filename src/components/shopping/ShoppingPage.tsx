@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { RefreshCw, Sparkles, CheckCheck, ShoppingCart, Plus, Check, Home, X } from 'lucide-react'
+import { Sparkles, CheckCheck, ShoppingCart, Plus, Check, Home, X } from 'lucide-react'
 import { useWeekStore, activeWeek } from '../../store/weekStore'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -27,7 +27,7 @@ import { refreshPrices } from '../../store/priceRefresh'
 import { shoppingName, listKey, detailsFor, mergeDetails, wanted } from '../../utils/productMatch'
 import { guessAtHome } from '../../utils/stock'
 import { markAtHome, removeItem, unskipPatch } from '../../store/shoppingActions'
-import { batch, notify } from '../../store/undoStore'
+import { batch } from '../../store/undoStore'
 import { useMinWidth } from '../../hooks/useDevice'
 import { feesOf, feeBreakdown } from '../../utils/storeFees'
 
@@ -62,6 +62,8 @@ export default function ShoppingPage() {
   const [newCatTouched, setNewCatTouched] = useState(false)
   const [newAmount, setNewAmount] = useState('')
   const [newUnit, setNewUnit]     = useState('st')
+  /** Amount, unit and category show once there's something to add (the name gets the whole row until then). */
+  const addOpen = newItem.trim() !== '' || newAmount.trim() !== ''
   /** A typed row that's already on the list: waiting for "slå ihop" or "lägg till separat". */
   const [pendingAdd, setPendingAdd] = useState<{ text: string; existingId: string } | null>(null)
   const [showPurchased, setShowPurchased] = useState(false)
@@ -81,11 +83,6 @@ export default function ShoppingPage() {
   /** Everything that's not deleted (deleted rows only show under Borttagna). */
   const items = useMemo(() => allItems.filter(i => !i.deletedAt), [allItems])
   const dismissed = week.dismissedMergePairs ?? []
-
-  function syncFromRecipes() {
-    store.syncShopping()
-    notify('Listan uppdaterad från recepten')
-  }
 
   /**
    * A row typed by hand goes on the list in its simple form ("Arla eko
@@ -180,7 +177,7 @@ export default function ShoppingPage() {
     }
 
     // Replace the items with the merged one (keep category from first item)
-    // A recipe row merged with one typed by hand stays a recipe row (so "Uppdatera från recept"
+    // A recipe row merged with one typed by hand stays a recipe row (so recipe changes
     // keeps it in step), remembering the hand-typed part in details and `manual`.
     const auto = suggestion.items.some(i => i.isAutoAdded)
     const extras = mergedExtras(suggestion.suggestedName, suggestion.items)
@@ -396,9 +393,6 @@ export default function ShoppingPage() {
 
       {/* Actions */}
       <div className="flex gap-2 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap pb-0.5 [scrollbar-width:none]">
-        <button onClick={syncFromRecipes} className="chip chip-off shrink-0 font-medium" title="Hämta ändringar i recepten">
-          <RefreshCw className="w-4 h-4" /> Uppdatera från recept
-        </button>
         <button
           onClick={runAiCleanup}
           disabled={aiLoading}
@@ -536,65 +530,69 @@ export default function ShoppingPage() {
             </div>
           )
         })()}
-        <div className="bg-white rounded-[28px] md:rounded-full shadow-[0_8px_24px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5 flex flex-wrap md:flex-nowrap items-center gap-2">
-          {/* On mobile the name gets a full row; amount, unit and category share the row below */}
-          <div className="basis-full md:basis-auto md:flex-1 min-w-0 flex items-center gap-2 pl-2.5">
-          <Plus className="w-[18px] h-[18px] text-ink-muted shrink-0" />
-          <input
-            type="text"
-            aria-label="Lägg till vara"
-            placeholder="Lägg till vara"
-            value={newItem}
-            onChange={e => {
-              setNewItem(e.target.value)
-              setPendingAdd(null)
-              if (!newCatTouched) setNewCat(categoryFor(e.target.value, 'övrigt', settings.categoryOverrides))
-            }}
-            onKeyDown={e => e.key === 'Enter' && addManual()}
-            className="flex-1 min-w-0 h-10 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none"
-          />
+        {/* The name gets the whole width; amount, unit and category open on a row below once there's something to add */}
+        <div className={`bg-white shadow-[0_8px_24px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5 transition-[border-radius] ${addOpen ? 'rounded-[28px]' : 'rounded-full'}`}>
+          <div className="flex items-center gap-2 pl-2.5">
+            <Plus className="w-[18px] h-[18px] text-ink-muted shrink-0" />
+            <input
+              type="text"
+              aria-label="Lägg till vara"
+              placeholder="Lägg till vara"
+              value={newItem}
+              onChange={e => {
+                setNewItem(e.target.value)
+                setPendingAdd(null)
+                if (!newCatTouched) setNewCat(categoryFor(e.target.value, 'övrigt', settings.categoryOverrides))
+              }}
+              onKeyDown={e => e.key === 'Enter' && addManual()}
+              className="flex-1 min-w-0 h-10 bg-transparent text-base text-ink placeholder:text-ink-faint focus:outline-none"
+            />
+            <button
+              onClick={addManual}
+              disabled={!newItem.trim()}
+              aria-label="Lägg till"
+              className="w-10 h-10 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center shrink-0 disabled:opacity-40"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
           </div>
-          <input
-            type="text"
-            inputMode="decimal"
-            aria-label="Mängd"
-            placeholder="Mängd"
-            value={newAmount}
-            onChange={e => setNewAmount(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && addManual()}
-            className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
-          />
-          <input
-            type="text"
-            list="shopping-units"
-            aria-label="Enhet"
-            placeholder="Enhet"
-            value={newUnit}
-            onChange={e => setNewUnit(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && addManual()}
-            className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
-          />
-          <datalist id="shopping-units">
-            {UNIT_OPTIONS.map(u => <option key={u} value={u} />)}
-          </datalist>
-          <select
-            aria-label="Kategori"
-            value={newCat}
-            onChange={e => { setNewCat(e.target.value as ShoppingCategory); setNewCatTouched(true) }}
-            className="h-10 flex-1 md:flex-none min-w-0 md:max-w-[140px] rounded-full bg-canvas px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-300"
-          >
-            {CATEGORY_ORDER.map(c => (
-              <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
-            ))}
-          </select>
-          <button
-            onClick={addManual}
-            disabled={!newItem.trim()}
-            aria-label="Lägg till"
-            className="w-10 h-10 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center shrink-0 disabled:opacity-40"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
+          {addOpen && (
+            <div className="flex items-center gap-2 pt-1.5 pl-1 sm:pl-[38px] pr-1">
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Mängd"
+                placeholder="Mängd"
+                value={newAmount}
+                onChange={e => setNewAmount(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addManual()}
+                className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
+              />
+              <input
+                type="text"
+                list="shopping-units"
+                aria-label="Enhet"
+                placeholder="Enhet"
+                value={newUnit}
+                onChange={e => setNewUnit(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addManual()}
+                className="w-20 h-10 rounded-full bg-canvas px-3 text-base md:text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-300"
+              />
+              <datalist id="shopping-units">
+                {UNIT_OPTIONS.map(u => <option key={u} value={u} />)}
+              </datalist>
+              <select
+                aria-label="Kategori"
+                value={newCat}
+                onChange={e => { setNewCat(e.target.value as ShoppingCategory); setNewCatTouched(true) }}
+                className="h-10 flex-1 min-w-0 md:max-w-[200px] rounded-full bg-canvas px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-300"
+              >
+                {CATEGORY_ORDER.map(c => (
+                  <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
     </AnimatedDiv>

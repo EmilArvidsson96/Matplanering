@@ -31,6 +31,13 @@ export function rowCost(s: Priced | undefined): number | null {
     + (s.extras ?? []).reduce((sum, x) => sum + (Number.isFinite(x.product.price) ? x.product.price * x.quantity : 0), 0)
 }
 
+/** A price as the stores write it: "25 kr", "24,95 kr" (so the rows add up to the totals). */
+export function formatKr(n: number): string {
+  if (!Number.isFinite(n)) return ''
+  const r = Math.round(n * 100) / 100
+  return `${r.toLocaleString('sv-SE', { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 })} kr`
+}
+
 /** What a row costs: the highest price any store has for it (0 before any store has one). */
 export function itemCost(item: ShoppingItem): number {
   return Math.max(0, ...[item.mathem, item.ica, item.willys].map(s => rowCost(s) ?? 0))

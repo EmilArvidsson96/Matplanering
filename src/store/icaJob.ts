@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import { v4 as uuid } from 'uuid'
 import { useWeekStore, keepExtras } from './weekStore'
 import { useSettingsStore } from './settingsStore'
-import { useIcaPrefetch } from './icaPrefetch'
+import { useIcaPrefetch, icaGaveUp } from './icaPrefetch'
 import type { AiDecision, IcaSnapshot, IcaSuggestion, ProductPreference, ShoppingItem } from '../types'
 import { cachedIca } from '../api/ica'
 import { fromIca, type StoreProduct } from '../api/shops'
@@ -87,6 +87,8 @@ export const useIcaJob = create<IcaJob>((set, get) => ({
       ? !i.isPurchased && !i.isExcluded && !i.deletedAt
       : needsIca(i, store) && (opts?.retry || !tried.has(`${store}|${i.id}`)))
     if (items.length === 0) return
+    // Asked to try again: queries ICA failed on (or a stop after repeated "wait") are asked once more.
+    if (opts?.retry || opts?.refresh) useIcaPrefetch.getState().retry(store)
     for (const i of items) tried.add(`${store}|${i.id}`)
     set({ running: true, weekId, store, pending: new Set(items.map(i => i.id)), total: items.length, error: null })
     const stats = { saved: 0 }
@@ -239,9 +241,18 @@ async function run(weekId: string, store: string, items: ShoppingItem[], refresh
   })
   useIcaPrefetch.getState().want(store, want(waiting))
 
+  /** Rows whose search ICA kept failing on: they stop waiting, without a product (the page offers to try again). */
+  const giveUp = (rows: ShoppingItem[]) => useIcaJob.setState(s => {
+    const pending = new Set(s.pending)
+    for (const r of rows) pending.delete(r.id)
+    return { pending }
+  })
+
   while (waiting.length) {
     const ready = waiting.filter(i => icaCandidates(store, searchQuery(i.name)))
-    waiting = waiting.filter(i => !ready.includes(i))
+    const failed = waiting.filter(i => !ready.includes(i) && icaGaveUp(store, searchQuery(i.name)))
+    if (failed.length) giveUp(failed)
+    waiting = waiting.filter(i => !ready.includes(i) && !failed.includes(i))
     for (const item of ready) {
       const query = searchQuery(item.name)
       resolve(item, query, icaCandidates(store, query)!)
@@ -253,6 +264,7 @@ async function run(weekId: string, store: string, items: ShoppingItem[], refresh
     if (p.store !== store || (!p.running && p.queue.length === 0)) {
       // The background fetch isn't working on these (another store, or it stopped): ask again.
       p.want(store, want(waiting))
+      // Not started (ICA asked us to stop for a while): the rows stay without a product.
       if (!useIcaPrefetch.getState().running) break
     }
     await nextPrefetchChange()

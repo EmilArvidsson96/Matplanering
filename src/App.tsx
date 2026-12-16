@@ -20,6 +20,7 @@ import { useGameTracker } from './hooks/useGameTracker'
 import { useAutoDishImages } from './hooks/useAutoDishImages'
 import { useGameStore } from './store/gameStore'
 import { startProductSync } from './store/productSync'
+import { startRecipeSync } from './store/recipeSync'
 
 export default function App() {
   const { authed, login, logout } = usePinAuth()
@@ -46,6 +47,9 @@ export default function App() {
   useEffect(() => {
     if (authed) startProductSync()
   }, [authed])
+
+  // Recipe edits reach the shopping lists that use them
+  useEffect(() => { startRecipeSync() }, [])
 
   // Load the active week whenever it changes
   useEffect(() => {

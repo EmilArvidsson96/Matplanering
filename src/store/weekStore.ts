@@ -54,6 +54,11 @@ interface WeekStore {
   patchShoppingItems: (weekId: string, patches: Record<string, Partial<ShoppingItem>>) => void
   /** Bring the recipe rows in step with the meals (also happens on its own when meals change). */
   syncShopping: () => void
+  /**
+   * The same, for a week whose recipes changed elsewhere (library edits): no
+   * undo step of its own, since the recipe edit is what the user did.
+   */
+  refreshShopping: (weekId: string) => void
   dismissMergeSuggestion: (key: string) => void
 }
 
@@ -284,6 +289,13 @@ export const useWeekStore = create<WeekStore>((set, get) => {
       }),
 
     syncShopping: () => mutateActive(withSyncedShopping),
+
+    refreshShopping: (weekId) => {
+      const before = get().weeks[weekId]
+      if (!before) return
+      const after = withSyncedShopping(before)
+      if (after !== before) restore(weekId, after)
+    },
 
     dismissMergeSuggestion: (key) =>
       mutateActive((p) => ({

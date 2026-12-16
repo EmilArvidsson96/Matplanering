@@ -244,7 +244,6 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
         {SHOPS.map(id => {
           const selected = shop === id
           const best = cmp.cheapest === id
-          const inCommon = cmp.compared.includes(id) && cmp.common.length > 0 && cmp.compared.length >= 2
           return (
             <button
               key={id}
@@ -265,9 +264,11 @@ export default function StoreCompare({ weekId, items, cmp, shop, onShop, icaStor
                 <span className="block text-[11.5px] text-ink-muted truncate">{status[id]}</span>
               </span>
               {(() => {
-                const goods = inCommon ? cmp.total[id] : cmp.own[id]
+                // What the store's own cart costs: the rows priced there, as on the list and in "Korg på".
+                // The ranking and the sentence below compare the rows every store has.
+                const goods = cmp.own[id]
                 const fee = feeOf(id).total
-                if (!inCommon && !cmp.priced[id]) return <span className="text-[19px] leading-tight font-bold">–</span>
+                if (!cmp.priced[id]) return <span className="text-[19px] leading-tight font-bold">–</span>
                 return (
                   <span className="text-right shrink-0">
                     <span className="block text-[19px] leading-tight font-bold tabular-nums whitespace-nowrap">{kr(withFees ? goods + fee : goods)}</span>

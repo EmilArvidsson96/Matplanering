@@ -11,6 +11,7 @@ import {
 import { looksLikeStock, lookupByKey, levelLabel } from '../../utils/stock'
 import { ingredientKey } from '../../utils/productMatch'
 import { useWeekStore } from '../../store/weekStore'
+import { rowCost, formatKr } from '../../store/priceRefresh'
 import { matchAcross } from '../../store/crossMatch'
 import { ExtrasSummary, ExtrasEditor, AddExtraButton, addExtra, withoutExtra } from './ExtraProducts'
 import CrossMatchButtons from './CrossMatchButtons'
@@ -21,10 +22,6 @@ const SOURCE_LABEL: Record<NonNullable<MathemSuggestion['source']>, string> = {
   search: 'Bästa träffen enligt reglerna',
   manual: 'Ditt val',
   match: 'Matchad',
-}
-
-function kr(n: number) {
-  return Number.isFinite(n) ? `${Math.round(n)} kr` : ''
 }
 
 /** The Mathem product suggested for one shopping row, shown under its name. */
@@ -70,7 +67,7 @@ export default function MathemSuggestionLine({ item, onUpdate, open, onToggle, i
         </span>
         {s.include && p && (
           <span className="text-[13px] text-ink-muted whitespace-nowrap shrink-0">
-            {s.quantity} st{Number.isFinite(p.price) ? ` · ${kr(p.price * s.quantity)}` : ''}
+            {s.quantity} st{rowCost(s) != null ? ` · ${formatKr(rowCost(s)!)}` : ''}
             {p.onSale && <span className="text-red-700"> %</span>}
             {other && <span className="block text-[11px] text-right text-ink-faint">{other}</span>}
           </span>

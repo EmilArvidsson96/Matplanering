@@ -38,8 +38,17 @@ export class IcaRateLimited extends Error {
   constructor() { super('ICA ber oss vänta en stund innan fler sökningar') }
 }
 
+/** A call that hangs (ICA holding the connection) must not stall the list: give up after this. */
+const TIMEOUT_MS = 45_000
+
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(base() + path, { headers: { accept: 'application/json' } })
+  let res: Response
+  try {
+    res = await fetch(base() + path, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+  } catch (e) {
+    const name = e instanceof Error ? e.name : ''
+    throw new Error(name === 'TimeoutError' || name === 'AbortError' ? 'ICA svarade inte i tid' : 'Kunde inte nå ICA')
+  }
   const data = await res.json().catch(() => ({})) as T & { error?: string; rateLimited?: boolean }
   if (res.status === 429 || data.rateLimited) throw new IcaRateLimited()
   if (!res.ok) throw new Error(`ICA svarade inte (${res.status}${data.error ? `: ${data.error}` : ''})`)
@@ -108,19 +117,22 @@ export function onIcaUpdate(store: string, fn: (changed: IcaProduct[]) => void):
  * Ask ICA about up to 10 queries in one call (they share one price lookup),
  * indexed or not. Answers go into the index. Throws IcaRateLimited if ICA
  * wants us to wait; queries answered before that are still indexed.
+ * Returns the queries ICA answered with an error (they're not indexed).
  */
-export async function icaBatch(store: string, queries: string[]): Promise<void> {
+export async function icaBatch(store: string, queries: string[]): Promise<{ failed: string[] }> {
   const qs = [...new Set(queries.map(queryKey).filter(Boolean))].slice(0, 10)
-  if (!qs.length) return
+  if (!qs.length) return { failed: [] }
   const d = await getJson<{ results: Array<{ q: string; products?: IcaProduct[]; error?: string; rateLimited?: boolean }> }>(
     `/batch?store=${store}&limit=8&${qs.map(q => `q=${encodeURIComponent(q)}`).join('&')}`,
   )
   let limited = false
+  const answered = new Set<string>()
   for (const r of d.results ?? []) {
-    if (r.products) icaIndex(store).put(r.products, r.q)
+    if (r.products) { icaIndex(store).put(r.products, r.q); answered.add(queryKey(r.q)) }
     else if (r.rateLimited) limited = true
   }
   if (limited) throw new IcaRateLimited()
+  return { failed: qs.filter(q => !answered.has(q)) }
 }
 
 /**
@@ -129,7 +141,10 @@ export async function icaBatch(store: string, queries: string[]): Promise<void> 
  * indexed answers is left to the slow background fetch (icaPrefetch).
  */
 export async function searchIca(store: string, query: string, limit = 8): Promise<IcaProduct[]> {
-  if (!cachedIca(store, query)) await icaBatch(store, [query])
+  if (!cachedIca(store, query)) {
+    const { failed } = await icaBatch(store, [query])
+    if (failed.length) throw new Error('ICA svarade inte på sökningen. Försök igen om en stund.')
+  }
   return (cachedIca(store, query) ?? []).filter(x => x.available).slice(0, limit)
 }
 
