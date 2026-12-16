@@ -54,8 +54,15 @@ button{font-family:inherit;cursor:pointer}
             <a class="ib" href="ReceptAI.dc.html" aria-label="Dela upp i steg med AI"><dc-import name="Icon" icon="wand" size="18" hint-size="18px,18px"></dc-import></a>
             <a class="ib" href="ReceptAI.dc.html" aria-label="Förbättringsförslag med AI"><dc-import name="Icon" icon="bulb" size="18" hint-size="18px,18px"></dc-import></a>
             <button class="ib" aria-label="Redigera instruktioner"><dc-import name="Icon" icon="pencil" size="18" hint-size="18px,18px"></dc-import></button>
-            <button class="ib" aria-label="Exportera instruktioner"><dc-import name="Icon" icon="download" size="18" hint-size="18px,18px"></dc-import></button>
-            <button class="ib" aria-label="Importera instruktioner"><dc-import name="Icon" icon="upload" size="18" hint-size="18px,18px"></dc-import></button>
+            <div style="position: relative">
+              <button class="ib" onClick="{{toggleMore}}" aria-label="Fler val" aria-haspopup="menu" aria-expanded="{{moreOpen}}" title="Fler val" style="background: {{moreBg}}"><dc-import name="Icon" icon="more" size="18" hint-size="18px,18px"></dc-import></button>
+              <sc-if value="{{moreOpen}}" hint-placeholder-val="{{false}}">
+                <div role="menu" style="position: absolute; right: 0; top: 44px; z-index: 10; width: 240px; box-sizing: border-box; border-radius: 16px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(21,23,26,0.14), 0 0 0 1px rgba(21,23,26,0.06); padding: 6px">
+                  <button role="menuitem" onClick="{{toggleMore}}" style="width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #15171A; text-align: left"><span style="color: #5C6066"><dc-import name="Icon" icon="download" size="16" hint-size="16px,16px"></dc-import></span>Exportera instruktioner</button>
+                  <button role="menuitem" onClick="{{toggleMore}}" style="width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #15171A; text-align: left"><span style="color: #5C6066"><dc-import name="Icon" icon="upload" size="16" hint-size="16px,16px"></dc-import></span>Importera instruktioner</button>
+                </div>
+              </sc-if>
+            </div>
           </div>
           <h2 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1">{{title}}</h2>
         </header>
@@ -72,6 +79,7 @@ button{font-family:inherit;cursor:pointer}
             <div class="eb" style="padding: 0 28px 8px">Gör så här</div>
             <ol style="list-style: none; margin: 0; padding: 0 24px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px">
               <sc-for list="{{steps}}" as="s" hint-placeholder-count="5">
+                <sc-if value="{{s.head}}" hint-placeholder-val="{{false}}"><li aria-hidden="true" class="eb" style="padding: 8px 4px 0">{{s.head}}</li></sc-if>
                 <li style="background: #FFFFFF; border-radius: 24px; padding: 16px; display: flex; gap: 14px; align-items: flex-start">
                   <span style="flex-shrink: 0; width: 28px; height: 28px; border-radius: 999px; background: #15171A; color: #FFFFFF; font-family: Manrope, Inter, sans-serif; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{s.n}}</span>
                   <p style="margin: 0; flex: 1; font-size: 16px; line-height: 1.625; padding-top: 2px">{{s.a}}<b style="color: #16503A; font-weight: 600">{{s.x}}</b>{{s.b}}<b style="color: #16503A; font-weight: 600">{{s.y}}</b>{{s.c}}</p>
@@ -83,7 +91,19 @@ button{font-family:inherit;cursor:pointer}
             <div class="eb" style="padding: 0 28px 8px">Ingredienser</div>
             <div style="padding: 0 24px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px">
               <ul style="list-style: none; margin: 0; padding: 0; background: #FFFFFF; border-radius: 24px; overflow: hidden">
-                <sc-for list="{{ing}}" as="i" hint-placeholder-count="8">
+                <sc-for list="{{ingMain}}" as="i" hint-placeholder-count="7">
+                  <li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; min-height: 52px; box-sizing: border-box; border-top: {{i.border}}">
+                    <span><span style="display: block; font-size: 15px">{{i.name}}</span><span style="display: block; font-size: 11px; color: #5C6066">{{i.sub}}</span></span>
+                    <span style="font-size: 15px; font-weight: 600; white-space: nowrap">{{i.amt}}</span>
+                  </li>
+                </sc-for>
+              </ul>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px 0">
+                <span class="eb">Ris</span>
+                <a href="BytUt.dc.html" title="Byt ris mot ett från ett annat recept" style="height: 32px; padding: 0 12px; margin-right: -4px; border-radius: 999px; color: #16503A; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; text-decoration: none"><dc-import name="Icon" icon="shuffle" size="14" hint-size="14px,14px"></dc-import>Byt ut</a>
+              </div>
+              <ul style="list-style: none; margin: 0; padding: 0; background: #FFFFFF; border-radius: 24px; overflow: hidden">
+                <sc-for list="{{ingRice}}" as="i" hint-placeholder-count="1">
                   <li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; min-height: 52px; box-sizing: border-box; border-top: {{i.border}}">
                     <span><span style="display: block; font-size: 15px">{{i.name}}</span><span style="display: block; font-size: 11px; color: #5C6066">{{i.sub}}</span></span>
                     <span style="font-size: 15px; font-weight: 600; white-space: nowrap">{{i.amt}}</span>
@@ -104,14 +124,18 @@ button{font-family:inherit;cursor:pointer}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sel: 'Butter chicken' }; }
+  constructor(p) { super(p); this.state = { sel: 'Butter chicken', more: false }; }
   renderVals() {
     const names = ['Aranchini', 'Biff Rydberg', 'Blodpudding med lingon', 'Boeuf Bourguignon', 'Butter chicken', 'Butter halloumi', 'Caesarsallad med kyckling', 'Carbonara', 'Citronpasta', 'Dan dan nudlar', 'Fiskpinnar med potatismos', 'Grön curry', 'Kanelbullar', 'Köttfärssås med spagetti', 'Lasagne', 'Shakshuka', 'Tacos'];
     const inWeek = new Set(['Butter chicken', 'Fiskpinnar med potatismos', 'Grön curry', 'Kanelbullar', 'Köttfärssås med spagetti', 'Lasagne', 'Shakshuka', 'Tacos']);
     const sel = this.state.sel;
     const dishes = names.map(name => ({ name, week: inWeek.has(name), bg: name === sel ? '#DDF3E4' : 'transparent', current: name === sel ? 'true' : 'false', pick: () => this.setState({ sel: name }) }));
-    const ing = [['Kycklingfilé', '300 g', '~44 kr'], ['Gul lök', '0,5 st', '~2 kr'], ['Vitlök', '1,5 klyftor', '~2 kr'], ['Krossade tomater', '200 g', '~7 kr'], ['Grädde', '1 dl', '~6 kr'], ['Smör', '15 g', '~2 kr'], ['Garam masala', '1 tsk', '~2 kr'], ['Basmatiris', '1,5 dl', '~5 kr']].map(([name, amt, sub], i) => ({ name, amt, sub, border: i ? '1px solid #EEEDE7' : '0' }));
-    const S = (n, a, x, b, y, c) => ({ n, a, x: x || '', b: b || '', y: y || '', c: c || '' });
+    const ing = [['Kycklingfilé', '300 g', '~44 kr'], ['Gul lök', '0,5 st', '~2 kr'], ['Vitlök', '1,5 klyftor', '~2 kr'], ['Krossade tomater', '200 g', '~7 kr'], ['Grädde', '1 dl', '~6 kr'], ['Smör', '15 g', '~2 kr'], ['Garam masala', '1 tsk', '~2 kr'], ['Basmatiris', '1,5 dl', '~5 kr']].map(([name, amt, sub]) => ({ name, amt, sub }));
+    // Basmatiris is the part "Ris" (delmoment), listed under its own heading with "Byt ut"
+    const rows = (list) => list.map((it, i) => ({ ...it, border: i ? '1px solid #EEEDE7' : '0' }));
+    const ingMain = rows(ing.filter(it => it.name !== 'Basmatiris'));
+    const ingRice = rows(ing.filter(it => it.name === 'Basmatiris'));
+    const S = (n, a, x, b, y, c) => ({ n, a, x: x || '', b: b || '', y: y || '', c: c || '', head: n === 5 ? 'Ris' : '' });
     const steps = [
       S(1, 'Skär kycklingfilé ', '(300 g)', ' i bitar och marinera med garam masala ', '(1 tsk)', ' i minst 15 min.'),
       S(2, 'Fräs gul lök ', '(0,5 st)', ' och vitlök ', '(1,5 klyftor)', ' i smöret tills mjuka.'),
@@ -119,7 +143,9 @@ class Component extends DCLogic {
       S(4, 'Lägg i kycklingen och sjud tills den är genomstekt.'),
       S(5, 'Koka basmatiris ', '(1,5 dl)', ' enligt förpackningen och servera.')
     ];
-    return { dishes, title: sel, ing, steps };
+    return { dishes, title: sel, ingMain, ingRice, steps,
+      moreOpen: this.state.more, moreBg: this.state.more ? '#FFFFFF' : 'transparent',
+      toggleMore: () => this.setState({ more: !this.state.more }) };
   }
 }
 </script>

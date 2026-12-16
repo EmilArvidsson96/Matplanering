@@ -22,8 +22,9 @@ h2{margin:0;font-family:Manrope,Inter,sans-serif;font-size:18px;font-weight:700;
 </style>
 </helmet>
 <div style="width: 390px; min-height: 1800px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased">
-  <header style="padding: 20px 20px 16px">
+  <header style="padding: 20px 20px 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
     <h1 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 32px; font-weight: 800; letter-spacing: -0.02em; line-height: 1">Inställningar</h1>
+    <a href="Feedback.dc.html" aria-label="Ge feedback" title="Rapportera en bugg eller ge ett förslag" style="margin: -4px -8px 0 0; width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: #5C6066; flex-shrink: 0"><dc-import name="Icon" icon="message" size="18" hint-size="18px,18px"></dc-import></a>
   </header>
   <main style="padding: 0 16px 24px; display: flex; flex-direction: column; gap: 24px">
     <section style="background: #FFFFFF; border-radius: 24px; padding: 20px">
@@ -108,8 +109,8 @@ h2{margin:0;font-family:Manrope,Inter,sans-serif;font-size:18px;font-weight:700;
         <span style="flex: 1; min-width: 0">
           <span style="display: block; font-size: 14px; font-weight: 600">Version 2026.12.2</span>
           <span style="display: block; font-size: 12px; color: #8A8E94">15dfa84 · byggd 2 dec. 2026</span>
-          <sc-if value="{{unseen}}" hint-placeholder-val="{{true}}"><span style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #16503A"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A; flex-shrink: 0"></span>15 nya ändringar de senaste två veckorna</span></sc-if>
-          <sc-if value="{{seen}}" hint-placeholder-val="{{false}}"><span style="margin-top: 4px; display: block; font-size: 12px; color: #5C6066">15 ändringar de senaste två veckorna</span></sc-if>
+          <sc-if value="{{unseen}}" hint-placeholder-val="{{true}}"><span style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #16503A"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #2F8A5A; flex-shrink: 0"></span>14 nya ändringar de senaste två veckorna</span></sc-if>
+          <sc-if value="{{seen}}" hint-placeholder-val="{{false}}"><span style="margin-top: 4px; display: block; font-size: 12px; color: #5C6066">14 ändringar de senaste två veckorna</span></sc-if>
         </span>
         <span class="pill" style="height: 40px; padding: 0 12px 0 16px; border-radius: 999px; border: 1px solid #E2E0D8; font-size: 14px; font-weight: 600; color: #3D4046; display: flex; align-items: center; gap: 2px; flex-shrink: 0">Nytt i appen<dc-import name="Icon" icon="chevron-right" size="16" hint-size="16px,16px"></dc-import></span>
       </a>

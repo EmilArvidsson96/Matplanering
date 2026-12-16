@@ -9,7 +9,7 @@ bygg sedan i `src/`.
 - **Canvas:** https://claude.ai/artifact/3c2dFn8R36KAEqeHLJ78Mm (privat – dela via Share-menyn om någon annan ska se den)
 - **Källfiler:** `design/project/` – en `.dc.html` per skärm + `canvas.json` (index med positioner och titlar)
 - **Exempeldata:** vecka 47, lör 21 – lör 28 nov 2026; app-version 2026.12.2
-  (commit `15dfa84`, byggd 2 dec 2026) med de 15 ändringar som appen själv
+  (commit `15dfa84`, byggd 2 dec 2026) med de 14 ändringar som appen själv
   listar för de senaste två veckorna
 
 ## Skärmar
@@ -24,6 +24,7 @@ bygg sedan i `src/`.
 | `Tilldela` (modal) | Tilldela matlagning | `steps/ScheduleStep.tsx` (MealAssignPicker) |
 | `Recept` | `/recept` (lista) | `recipe/RecipePage.tsx` |
 | `ReceptDetalj` | `/recept?dish=…` | `recipe/RecipeDetail.tsx` |
+| `BytUt` | Byt ut ett delmoment ("Byt ut" vid t.ex. Ris i receptet) | `recipe/RecipeParts.tsx` (SwapPart) |
 | `ReceptAI` (modal) | Förbättringsförslag | `recipe/RecipeAiTools.tsx` |
 | `Bibliotek` | `/bibliotek` | `library/LibraryPage.tsx` |
 | `Filter` (modal) | Filter i biblioteket | `library/LibraryPage.tsx` |
@@ -34,7 +35,7 @@ bygg sedan i `src/`.
 | `Spel` | `/spel` | `game/GamePanel.tsx` |
 | `Installningar` | `/inst` (versionsrad under Om appen) | `settings/SettingsPage.tsx`, `whatsnew/WhatsNew.tsx` |
 | `Login` | PIN-inloggning | `auth/LoginPage.tsx` |
-| `Feedback` (modal) | Skicka feedback | `feedback/FeedbackWidget.tsx` |
+| `Feedback` (modal) | Skicka feedback – öppnas från ikonen i sidhuvudet (mobil), i receptets verktygsrad och längst ner i sidomenyn (desktop); inget svävar över innehållet | `feedback/FeedbackWidget.tsx` |
 | `NyttIAppen` | "Nytt i appen" – ändringar per dag, öppnas från Mer, versionsraden och Inställningar | `whatsnew/ChangelogPage.tsx`, `store/whatsNewStore.ts` |
 | `TabBar` (komponent) | Flytande flikmeny (grön prick på Mer vid osedda nyheter) | `layout/AppShell.tsx` |
 | `Icon` (komponent) | Lucide-ikoner som används | – |
@@ -65,7 +66,7 @@ Prototypen visar läget med osedda ändringar: kortet på `Mer` och i sidomenyn,
 grön prick på Mer-fliken och vid versionsnumret. ✕ på kortet döljer det inom
 skärmen. Stäng av tweaken `unseen` på `TabBar`, `SideNav`, `Installningar` och
 `DInstallningar` för att se läget efter att listan lästs (inget kort, ingen prick,
-"15 ändringar de senaste två veckorna"). Under "Tidigare" visar prototypen
+"14 ändringar de senaste två veckorna"). Under "Tidigare" visar prototypen
 bara de två första dagarna; appen listar upp till 25 äldre ändringar.
 
 Alla länkar fungerar i Play-läget: flikmenyn, kort, knappar, stegväljaren och

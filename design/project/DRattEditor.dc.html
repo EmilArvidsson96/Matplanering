@@ -50,8 +50,18 @@ button,select{font-family:inherit;cursor:pointer}
               <div style="padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; border-radius: 24px; background: #F5F4EF">
                 <span style="color: #5C6066"><dc-import name="Icon" icon="link" size="18" hint-size="18px,18px"></dc-import></span>
                 <input type="url" aria-label="Receptlänk" placeholder="Klistra in receptlänk" value="https://www.ica.se/recept/butter-chicken" style="flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; font-size: 16px; font-family: inherit">
-                <button style="height: 40px; padding: 0 16px; border-radius: 999px; background: #DDF3E4; color: #0F4A2E; border: 0; font-weight: 600; font-size: 14px">Hämta ingredienser</button>
+                <button onClick="{{openPaste}}" style="height: 40px; padding: 0 16px; border-radius: 999px; background: #DDF3E4; color: #0F4A2E; border: 0; font-weight: 600; font-size: 14px">Hämta ingredienser</button>
               </div>
+              <sc-if value="{{paste}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-direction: column; gap: 8px">
+                  <p style="margin: 0; padding: 0 4px; font-size: 14px; line-height: 1.45; color: #3D4046">ICA stoppar automatisk hämtning av sina recept. Öppna receptet, markera allt (⌘A eller Ctrl+A), kopiera och klistra in det här nedanför.</p>
+                  <textarea aria-label="Klistra in receptet" rows="5" placeholder="Klistra in receptet här. Hela sidan går bra: appen plockar ut ingredienser och steg." style="width: 100%; box-sizing: border-box; border-radius: 24px; border: 1.5px solid #8FCBA6; background: #FFFFFF; padding: 12px 16px; font-size: 16px; font-family: inherit; line-height: 1.45; resize: vertical"></textarea>
+                  <button onClick="{{closePaste}}" style="align-self: flex-start; height: 40px; padding: 0 16px; border-radius: 999px; background: #DDF3E4; color: #0F4A2E; border: 0; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" icon="clipboard" size="16" hint-size="16px,16px"></dc-import>Läs in receptet</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{noPaste}}" hint-placeholder-val="{{true}}">
+                <button onClick="{{openPaste}}" style="align-self: flex-start; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: #16503A">Eller klistra in receptet</button>
+              </sc-if>
               <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px">
                 <span style="font-size: 13px; font-weight: 600; color: #5C6066">8 ingredienser</span>
                 <span style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5C6066">Receptet gäller
@@ -60,13 +70,14 @@ button,select{font-family:inherit;cursor:pointer}
                 </span>
               </div>
               <div style="border: 1px solid #EEEDE7; border-radius: 24px; overflow: hidden">
-                <div style="display: grid; grid-template-columns: 2fr 90px 100px 1.3fr 44px; gap: 10px; padding: 10px 16px; background: rgba(245,244,239,0.6); font-size: 12px; font-weight: 600; color: #5C6066"><span>Ingrediens</span><span>Mängd</span><span>Enhet</span><span>Kategori</span><span></span></div>
+                <div style="display: grid; grid-template-columns: 2fr 80px 80px 1.2fr 1.1fr 44px; gap: 10px; padding: 10px 16px; background: rgba(245,244,239,0.6); font-size: 12px; font-weight: 600; color: #5C6066"><span>Ingrediens</span><span>Mängd</span><span>Enhet</span><span>Kategori</span><span>Delmoment</span><span></span></div>
                 <sc-for list="{{ingList}}" as="i" hint-placeholder-count="8">
-                  <div style="display: grid; grid-template-columns: 2fr 90px 100px 1.3fr 44px; gap: 10px; padding: 8px 16px; border-top: 1px solid #EEEDE7; align-items: center">
+                  <div style="display: grid; grid-template-columns: 2fr 80px 80px 1.2fr 1.1fr 44px; gap: 10px; padding: 8px 16px; border-top: 1px solid #EEEDE7; align-items: center">
                     <input class="cell" aria-label="Ingrediens" value="{{i.name}}">
                     <input class="cell" aria-label="Mängd" value="{{i.a}}" style="text-align: right">
                     <input class="cell" aria-label="Enhet" value="{{i.u}}">
                     <select class="cell" aria-label="Kategori"><option>{{i.cat}}</option></select>
+                    <input class="cell" aria-label="Delmoment" placeholder="–" value="{{i.part}}">
                     <button aria-label="Ta bort" style="width: 40px; height: 40px; border-radius: 999px; border: 0; background: transparent; color: #8A8E94; display: flex; align-items: center; justify-content: center"><dc-import name="Icon" icon="x" size="16" hint-size="16px,16px"></dc-import></button>
                   </div>
                 </sc-for>
@@ -107,7 +118,7 @@ button,select{font-family:inherit;cursor:pointer}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { tab: 'ingr' }; }
+  constructor(p) { super(p); this.state = { tab: 'ingr', paste: false }; }
   renderVals() {
     const t = this.state.tab;
     const tabs = [['grund', 'Grund', ''], ['ingr', 'Ingredienser', '8'], ['steg', 'Gör så här', '5'], ['mer', 'Säsong & anteckningar', '']].map(([id, label, count]) => {
@@ -120,10 +131,13 @@ class Component extends DCLogic {
       { label: 'Kolhydrat', chips: ['Ris', 'Pasta', 'Potatis', 'Nudlar', 'Bröd', 'Lågkolhydrat'].map(l => chip(l, l === 'Ris')) },
       { label: 'Taggar', chips: ['Snabb', 'Festlig', 'Barnvänlig', 'Low FODMAP', 'LCHF', 'Stark', 'Låg fetthalt'].map(l => chip(l, false)) }
     ];
-    const ingList = [['Kycklingfilé', '600', 'g', 'Kött'], ['Gul lök', '1', 'st', 'Grönsaker'], ['Vitlök', '3', 'klyftor', 'Grönsaker'], ['Krossade tomater', '400', 'g', 'Konserver'], ['Grädde', '2', 'dl', 'Mejeri'], ['Smör', '30', 'g', 'Mejeri'], ['Garam masala', '2', 'tsk', 'Kryddor'], ['Basmatiris', '3', 'dl', 'Torrvaror']].map(([name, a, u, cat]) => ({ name, a, u, cat }));
+    const ingList = [['Kycklingfilé', '600', 'g', 'Kött'], ['Gul lök', '1', 'st', 'Grönsaker'], ['Vitlök', '3', 'klyftor', 'Grönsaker'], ['Krossade tomater', '400', 'g', 'Konserver'], ['Grädde', '2', 'dl', 'Mejeri'], ['Smör', '30', 'g', 'Mejeri'], ['Garam masala', '2', 'tsk', 'Kryddor'], ['Basmatiris', '3', 'dl', 'Torrvaror']].map(([name, a, u, cat]) => ({ name, a, u, cat, part: name === 'Basmatiris' ? 'Ris' : '' }));
     const stepList = ['Skär kycklingfilé i bitar och marinera med garam masala.', 'Fräs gul lök och vitlök i smör.', 'Tillsätt krossade tomater och grädde, låt puttra 15 min.', 'Lägg i kycklingen och sjud tills genomstekt.', 'Servera med basmatiris.'].map((tx, i) => ({ n: i + 1, t: tx }));
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec'].map((label, i) => { const s = [0, 1, 9, 10, 11].includes(i); return { label, bg: s ? '#1F6B45' : '#FFFFFF', fg: s ? '#FFFFFF' : '#15171A', border: s ? '#1F6B45' : '#E2E0D8', w: s ? 600 : 400 }; });
-    return { tabs, grund: t === 'grund', ingr: t === 'ingr', steg: t === 'steg', mer: t === 'mer', chipGroups, ingList, stepList, months };
+    return {
+      paste: this.state.paste, noPaste: !this.state.paste,
+      openPaste: () => this.setState({ paste: true }), closePaste: () => this.setState({ paste: false }),
+      tabs, grund: t === 'grund', ingr: t === 'ingr', steg: t === 'steg', mer: t === 'mer', chipGroups, ingList, stepList, months };
   }
 }
 </script>

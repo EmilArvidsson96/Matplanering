@@ -42,7 +42,6 @@ button,select{font-family:inherit;cursor:pointer}
             <div style="height: 8px; border-radius: 999px; background: #E2E0D8; overflow: hidden"><div style="height: 100%; border-radius: 999px; background: #1F6B45; width: {{pct}}"></div></div>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 8px">
-            <button class="chip"><dc-import name="Icon" icon="refresh" size="16" hint-size="16px,16px"></dc-import>Uppdatera från recept</button>
             <button class="chip"><dc-import name="Icon" icon="sparkles" size="16" hint-size="16px,16px"></dc-import>Städa med AI</button>
             <button class="chip"><dc-import name="Icon" icon="check-check" size="16" hint-size="16px,16px"></dc-import>Allt handlat ({{left}})</button>
           </div>
@@ -97,11 +96,19 @@ button,select{font-family:inherit;cursor:pointer}
           </sc-for>
 
           <div style="position: sticky; bottom: 24px; z-index: 5">
-            <div style="background: #FFFFFF; border-radius: 999px; box-shadow: 0 8px 24px rgba(21,23,26,0.10), 0 0 0 1px rgba(21,23,26,0.06); padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px">
-              <span style="color: #5C6066"><dc-import name="Icon" icon="plus" size="18" hint-size="18px,18px"></dc-import></span>
-              <input aria-label="Lägg till vara" placeholder="Lägg till vara" style="flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; font-size: 16px; font-family: inherit">
-              <select aria-label="Kategori" style="height: 40px; max-width: 160px; border-radius: 999px; background: #F5F4EF; border: 0; padding: 0 12px; font-size: 14px"><option>Övrigt</option><option>Grönsaker &amp; örter</option></select>
-              <button aria-label="Lägg till" style="width: 40px; height: 40px; border-radius: 999px; background: #1F6B45; color: #FFFFFF; border: 0; opacity: 0.4; display: flex; align-items: center; justify-content: center"><dc-import name="Icon" icon="plus" size="20" hint-size="20px,20px"></dc-import></button>
+            <div style="background: #FFFFFF; border-radius: {{barRadius}}; box-shadow: 0 8px 24px rgba(21,23,26,0.10), 0 0 0 1px rgba(21,23,26,0.06); padding: 6px; transition: border-radius .2s">
+              <div style="display: flex; align-items: center; gap: 8px; padding-left: 10px">
+                <span style="color: #5C6066; display: flex"><dc-import name="Icon" icon="plus" size="18" hint-size="18px,18px"></dc-import></span>
+                <input aria-label="Lägg till vara" placeholder="Lägg till vara" value="{{draft}}" onChange="{{typeItem}}" style="flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; font-size: 16px; font-family: inherit; outline: none">
+                <button aria-label="Lägg till" onClick="{{clearDraft}}" style="width: 40px; height: 40px; border-radius: 999px; background: #1F6B45; color: #FFFFFF; border: 0; opacity: {{addOpacity}}; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><dc-import name="Icon" icon="plus" size="20" hint-size="20px,20px"></dc-import></button>
+              </div>
+              <sc-if value="{{addOpen}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; align-items: center; gap: 8px; padding: 6px 4px 0 38px">
+                  <input aria-label="Mängd" placeholder="Mängd" inputmode="decimal" style="width: 80px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #F5F4EF; border: 0; padding: 0 12px; font-size: 16px; font-family: inherit; color: #15171A">
+                  <input aria-label="Enhet" placeholder="Enhet" value="st" style="width: 80px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #F5F4EF; border: 0; padding: 0 12px; font-size: 16px; font-family: inherit; color: #15171A">
+                  <select aria-label="Kategori" style="flex: 1; min-width: 0; max-width: 200px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #F5F4EF; border: 0; padding: 0 12px; font-size: 14px; font-family: inherit; color: #15171A"><option>Frukt &amp; grönt</option><option>Övrigt</option></select>
+                </div>
+              </sc-if>
             </div>
           </div>
         </div>
@@ -167,7 +174,7 @@ button,select{font-family:inherit;cursor:pointer}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { done: { mjolk: true, lime: true, ris: true }, show: true, mode: 0 }; }
+  constructor(p) { super(p); this.state = { done: { mjolk: true, lime: true, ris: true }, show: true, mode: 0, draft: '' }; }
   renderVals() {
     const I = (id, name, amt, from, m) => ({ id, name, amt, from: from || [], m });
     const raw = [
@@ -197,7 +204,11 @@ class Component extends DCLogic {
       { name: 'Kronfågel Kycklingfilé', meta: '1 kg · 169.00 kr/kg · Svenskt', price: '169.00 kr' }
     ].map((r, i) => ({ ...r, border: i ? '1px solid #EEEDE7' : '0', bg: r.sel ? '#EEF7F1' : 'transparent', priceColor: r.sale ? '#B91C1C' : '#5C6066', priceW: r.sale ? 600 : 400 }));
     const removed = [{ name: 'Salt', meta: 'Alltid hemma · i dag' }, { name: 'Olivolja', meta: 'Har hemma · nyss' }, { name: 'Paprika', meta: 'Borttagen · i går' }];
-    return { cats, home, modes, modeHint: hints[mode], results, removed, yes: true, done: n, total, left: total - n, pct: Math.round(n / total * 100) + '%', showLabel: show ? 'Dölj handlade' : 'Visa handlade', toggleShow: () => this.setState({ show: !show }) };
+    return {
+      draft: this.state.draft, addOpen: this.state.draft.trim() !== '',
+      barRadius: this.state.draft.trim() ? '28px' : '999px', addOpacity: this.state.draft.trim() ? 1 : 0.4,
+      typeItem: (e) => this.setState({ draft: e.target.value }), clearDraft: () => this.setState({ draft: '' }),
+      cats, home, modes, modeHint: hints[mode], results, removed, yes: true, done: n, total, left: total - n, pct: Math.round(n / total * 100) + '%', showLabel: show ? 'Dölj handlade' : 'Visa handlade', toggleShow: () => this.setState({ show: !show }) };
   }
 }
 </script>
