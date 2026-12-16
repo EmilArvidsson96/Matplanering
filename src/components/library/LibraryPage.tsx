@@ -6,6 +6,7 @@ import { useGameStore } from '../../store/gameStore'
 import { dishPopularity, dishLastCooked } from '../../utils/weekUtils'
 import { computeCompleteness } from '../../utils/recipeCompleteness'
 import DishEditor from './DishEditor'
+import { searchHit } from '../../utils/recipeParts'
 import DishImage from '../common/DishImage'
 import { Search, Plus, SlidersHorizontal, ArrowUpDown, Download, Link2 } from 'lucide-react'
 import type { Dish, Protein, Carb, Cuisine, DishType, Tag, SortOrder } from '../../types'
@@ -66,7 +67,7 @@ export default function LibraryPage() {
 
   const filtered = useMemo(() => {
     let list = dishes.filter(d => {
-      if (search && !d.name.toLowerCase().includes(search.toLowerCase())) return false
+      if (search && !searchHit(d, search)) return false
       if (proteins.size && !d.protein.some(p => proteins.has(p))) return false
       if (carbs.size    && !d.carb.some(c => carbs.has(c)))       return false
       if (cuisines.size && !cuisines.has(d.cuisine))              return false
@@ -185,6 +186,7 @@ export default function LibraryPage() {
           <DishCard
             key={dish.id}
             dish={dish}
+            matchedPart={search ? searchHit(dish, search)?.part : undefined}
             popularity={dishPopularity(dish.id, weeks)}
             lastCooked={dishLastCooked(dish.id, weeks)}
             showCompleteness={gameMode}
@@ -234,8 +236,10 @@ const TILE_COLORS: Partial<Record<Protein, [string, string]>> = {
   vilt:       ['#EAE4D8', '#4A3B1E'],
 }
 
-function DishCard({ dish, popularity, lastCooked, onClick, showCompleteness }: {
+function DishCard({ dish, popularity, lastCooked, onClick, showCompleteness, matchedPart }: {
   dish: Dish; popularity: number; lastCooked: string | null; onClick: () => void; showCompleteness: boolean
+  /** The search hit one of the dish's parts, not its name. */
+  matchedPart?: string
 }) {
   const c = showCompleteness ? computeCompleteness(dish) : null
   const [bg, fg] = TILE_COLORS[dish.protein[0]] ?? ['#EEEDE7', '#3D4046']
@@ -262,6 +266,9 @@ function DishCard({ dish, popularity, lastCooked, onClick, showCompleteness }: {
         )}
       </div>
       <div className="p-3 pb-3.5 flex flex-col gap-1 flex-1">
+        {matchedPart && (
+          <span className="self-start text-[11px] font-semibold bg-mint text-mint-ink rounded-full px-2 py-0.5">{matchedPart} · delmoment</span>
+        )}
         <h3 className="font-sans text-sm font-semibold leading-snug text-ink tracking-normal">{dish.name}</h3>
         {meta && <span className="text-xs text-ink-muted">{meta}</span>}
         {dish.tags.length > 0 && (

@@ -30,6 +30,8 @@ export interface Ingredient {
   unit: string
   category: ShoppingCategory
   portionsBase: number
+  /** The part of the recipe it belongs to ("Gurksallad" in "Hoisinkyckling med gurksallad"); empty = the dish itself. */
+  part?: string
 }
 
 export interface TemporaryIngredient {
@@ -49,6 +51,8 @@ export interface CookingRecord {
 export interface RecipeStep {
   id: string
   text: string
+  /** The part of the recipe the step belongs to, as on Ingredient. */
+  part?: string
 }
 
 export interface Dish {
@@ -412,7 +416,7 @@ export interface LibraryData {
 }
 
 /** The app's AI features, as logged in ai-usage/YYYY-MM.json. */
-export type AiFeature = 'match' | 'cleanup' | 'calibrate' | 'split' | 'improve' | 'recipe'
+export type AiFeature = 'match' | 'cleanup' | 'calibrate' | 'split' | 'improve' | 'recipe' | 'parts'
 
 /**
  * One AI event: a call to the Anthropic API, or (saved: true) work answered

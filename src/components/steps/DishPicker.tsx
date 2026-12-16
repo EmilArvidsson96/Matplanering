@@ -5,6 +5,7 @@ import { useWeekStore } from '../../store/weekStore'
 import { dishPopularity, dishLastCooked, dayOfYear } from '../../utils/weekUtils'
 import SubPage, { type SubPageHandle } from '../common/SubPage'
 import type { Dish, SortOrder } from '../../types'
+import { searchHit } from '../../utils/recipeParts'
 
 const FILTERS: { key: string; label: string; values: { id: string; label: string }[] }[] = [
   { key: 'protein', label: 'Protein', values: [
@@ -74,7 +75,7 @@ export default function DishPicker({ onSelect, onClose, weekMealIds }: Props) {
 
   const filtered = useMemo(() => {
     let list = dishes.filter(d => {
-      if (search && !d.name.toLowerCase().includes(search.toLowerCase())) return false
+      if (search && !searchHit(d, search)) return false
       for (const { key } of FILTERS) {
         const sel = active[key]
         if (!sel || sel.size === 0) continue
@@ -226,6 +227,10 @@ export default function DishPicker({ onSelect, onClose, weekMealIds }: Props) {
             >
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-sm text-ink truncate">{dish.name}</div>
+                {(() => {
+                  const part = search ? searchHit(dish, search)?.part : undefined
+                  return part && <div className="text-xs text-brand-700 truncate">Delmoment: {part}</div>
+                })()}
                 <div className="text-xs text-ink-faint flex gap-1.5 flex-wrap">
                   {dish.protein.join(', ')}
                   {dish.carb.length > 0 && <span>· {dish.carb.join(', ')}</span>}

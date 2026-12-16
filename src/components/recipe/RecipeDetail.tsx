@@ -1,13 +1,16 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { v4 as uuid } from 'uuid'
 import {
-  ArrowLeft, Minus, Plus, Sunrise, Pencil, Check,
-  Download, Upload, ExternalLink, ChevronDown, ChevronUp, Trash2,
+  ArrowLeft, Minus, Plus, Sunrise, Pencil, Check, Shuffle, Split,
+  Download, Upload, ExternalLink, ChevronDown, ChevronUp, Trash2, MoreHorizontal,
 } from 'lucide-react'
 import { useLibraryStore } from '../../store/libraryStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import { useMinWidth } from '../../hooks/useDevice'
+import { useIsDesktop, useMinWidth } from '../../hooks/useDevice'
+import { FeedbackButton } from '../feedback/FeedbackWidget'
 import RecipeAiTools from './RecipeAiTools'
+import { PartsTool, SwapPart } from './RecipeParts'
+import { groupByPart, looksComposite, partKey } from '../../utils/recipeParts'
 import DishImage from '../common/DishImage'
 import SegmentedControl from '../common/SegmentedControl'
 import type { Dish, RecipeStep, Ingredient } from '../../types'
@@ -56,30 +59,33 @@ function injectAmounts(text: string, ingredients: Ingredient[], portions: number
   // Build a sorted list (longest name first to avoid partial matches)
   const sorted = [...ingredients].sort((a, b) => b.name.length - a.name.length)
 
-  // Build a regex alternating all ingredient names (case-insensitive)
-  const pattern = new RegExp(
-    `(${sorted.map(i => i.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
-    'gi'
-  )
+  // A whole word that starts with an ingredient name, plus a short Swedish
+  // ending ("gurkan", "äggen"): never inside another word ("ägg" in "lägg")
+  // and never a longer compound ("pasta" in "pastasåsen").
+  const names = sorted.filter(i => i.name.trim()).map(i => i.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (names.length === 0) return [text]
+  const pattern = new RegExp(`(?<!\\p{L})(${names.join('|')})(\\p{L}{0,4})(?!\\p{L})`, 'giu')
 
-  const parts = text.split(pattern)
-  return parts.map((part, idx) => {
-    const match = sorted.find(i => i.name.toLowerCase() === part.toLowerCase())
-    if (match) {
-      const scaled = (match.amount * portions) / (match.portionsBase || 1)
-      if (scaled === 0) return part
-      const rounded = scaled % 1 === 0 ? scaled : parseFloat(scaled.toFixed(1))
-      return (
-        <span key={idx}>
-          {part}
-          <span className="text-brand-700 font-semibold">
-            {' '}({rounded} {match.unit})
-          </span>
+  const out: React.ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(pattern)) {
+    const match = sorted.find(i => i.name.toLowerCase() === m[1].toLowerCase())
+    const scaled = match ? (match.amount * portions) / (match.portionsBase || 1) : 0
+    if (!match || scaled === 0) continue
+    const rounded = scaled % 1 === 0 ? scaled : parseFloat(scaled.toFixed(1))
+    out.push(text.slice(last, m.index))
+    out.push(
+      <span key={m.index}>
+        {m[0]}
+        <span className="text-brand-700 font-semibold">
+          {' '}({rounded} {match.unit})
         </span>
-      )
-    }
-    return part
-  })
+      </span>
+    )
+    last = m.index + m[0].length
+  }
+  out.push(text.slice(last))
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -200,8 +206,12 @@ function InstructionsPanel({
         <p className="card p-5 text-sm text-ink-muted">Inga instruktioner tillagda ännu.</p>
       )}
 
-      {(dish.instructions ?? []).map((step, idx) => (
+      {(dish.instructions ?? []).map((step, idx, all) => (
         <div key={step.id}>
+          {/* A part's heading before its first step */}
+          {step.part && partKey(step.part) !== partKey(all[idx - 1]?.part) && (
+            <h3 className="eyebrow px-1 pt-2 pb-0.5">{step.part}</h3>
+          )}
           {editMode && editingId === step.id ? (
             <StepEditor
               step={step}
@@ -265,10 +275,16 @@ function IngredientsPanel({
   dish,
   portions,
   scrollRef,
+  onSwap,
+  onSplit,
 }: {
   dish: Dish
   portions: number
   scrollRef: React.RefObject<HTMLDivElement>
+  /** "Byt ut" on a part. */
+  onSwap: (part: string) => void
+  /** Split the recipe into parts with AI. */
+  onSplit: () => void
 }) {
   const conversions = useSettingsStore(s => s.settings.unitConversions)
   const overrides = useSettingsStore(s => s.settings.costOverrides) ?? {}
@@ -285,10 +301,27 @@ function IngredientsPanel({
   const totalCO2e = perPortion.co2eKg * portions
   const grade = climateGrade(perPortion.co2eKg)
 
+  const groups = groupByPart(dish.ingredients)
+  const hasParts = groups.some(g => g.part)
+
   return (
     <div ref={scrollRef} className="h-full overflow-y-auto px-4 md:px-6 pb-6 space-y-2.5">
+      {groups.map(group => (
+      <section key={group.part ?? ''} className="space-y-1.5" aria-label={group.part}>
+      {group.part && (
+        <div className="flex items-center justify-between gap-2 px-1 pt-1">
+          <h3 className="eyebrow">{group.part}</h3>
+          <button
+            onClick={() => onSwap(group.part!)}
+            className="h-8 px-3 -mr-1 rounded-full text-[12.5px] font-semibold text-brand-700 hover:bg-white inline-flex items-center gap-1.5"
+            title={`Byt ${group.part.toLowerCase()} mot en från ett annat recept`}
+          >
+            <Shuffle className="w-3.5 h-3.5" /> Byt ut
+          </button>
+        </div>
+      )}
       <ul className="card overflow-hidden divide-y divide-line-soft">
-        {dish.ingredients.map(ing => {
+        {group.items.map(ing => {
           const scaled = (ing.amount * portions) / (ing.portionsBase || 1)
           const imp = ingredientImpact({ name: ing.name, amount: scaled, unit: ing.unit }, conversions, overrides)
           return (
@@ -306,6 +339,20 @@ function IngredientsPanel({
           )
         })}
       </ul>
+      </section>
+      ))}
+      {!hasParts && (
+        <button
+          onClick={onSplit}
+          className={`w-full rounded-3xl px-4 py-3 text-left flex items-center gap-3 transition-colors ${looksComposite(dish.name) ? 'bg-mint text-mint-ink' : 'text-ink-muted hover:bg-white'}`}
+        >
+          <Split className="w-[18px] h-[18px] shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-semibold">Dela upp i delmoment</span>
+            <span className="block text-xs opacity-80">T.ex. kyckling och gurksallad för sig, så att en del kan bytas ut (AI)</span>
+          </span>
+        </button>
+      )}
       <div className="card p-3.5 flex items-center gap-3">
         <div
           className="w-11 h-11 rounded-xl flex items-center justify-center font-display font-extrabold text-white text-lg shrink-0"
@@ -342,6 +389,8 @@ type Tab = 'instruktioner' | 'ingredienser'
 export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
   // Side-by-side instructions + ingredients only when there is room for both
   const isDesktop = useMinWidth(1180)
+  /** The sidebar (with the feedback button) is there. */
+  const hasSidebar = useIsDesktop()
   const updateDish = useLibraryStore(s => s.updateDish)
   const { active: wakeLockActive, toggle: toggleWakeLock, supported: wakeLockSupported } = useWakeLock()
 
@@ -349,6 +398,9 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
   const [portions, setPortions] = useState(defaultPortions)
   const [editMode, setEditMode] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  /** Open part tools: split with AI, or swap one part. */
+  const [partTool, setPartTool] = useState<{ kind: 'split' } | { kind: 'swap'; part: string } | null>(null)
   const [activeTab, setActiveTab] = useState<Tab>('instruktioner')
 
   // Update portions when dish changes
@@ -469,20 +521,42 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
           <Pencil className="w-[18px] h-[18px]" />
         </button>
 
-        {/* Export */}
-        <button onClick={exportInstructions} title="Exportera instruktioner" aria-label="Exportera instruktioner" className="w-10 h-10 rounded-full flex items-center justify-center transition-colors text-ink-muted hover:text-ink hover:bg-white">
-          <Download className="w-[18px] h-[18px]" />
-        </button>
+        {/* Export / import of the steps: rarely used, so in a menu (keeps the row within a phone's width) */}
+        <div className="relative">
+          <button
+            onClick={() => setMoreOpen(v => !v)}
+            title="Fler val"
+            aria-label="Fler val"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${moreOpen ? 'text-ink bg-white' : 'text-ink-muted hover:text-ink hover:bg-white'}`}
+          >
+            <MoreHorizontal className="w-[18px] h-[18px]" />
+          </button>
+          {moreOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setMoreOpen(false)} aria-hidden />
+              <div role="menu" className="absolute right-0 top-11 z-40 w-60 rounded-2xl bg-white shadow-[0_8px_24px_rgba(21,23,26,0.14),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5">
+                <button role="menuitem" onClick={() => { setMoreOpen(false); exportInstructions() }} className="w-full h-11 px-3 rounded-xl flex items-center gap-2.5 text-sm text-ink hover:bg-canvas">
+                  <Download className="w-4 h-4 text-ink-muted" /> Exportera instruktioner
+                </button>
+                <button role="menuitem" onClick={() => { setMoreOpen(false); importInstructions() }} className="w-full h-11 px-3 rounded-xl flex items-center gap-2.5 text-sm text-ink hover:bg-canvas">
+                  <Upload className="w-4 h-4 text-ink-muted" /> Importera instruktioner
+                </button>
+              </div>
+            </>
+          )}
+        </div>
 
-        {/* Import */}
-        <button onClick={importInstructions} title="Importera instruktioner" aria-label="Importera instruktioner" className="w-10 h-10 rounded-full flex items-center justify-center transition-colors text-ink-muted hover:text-ink hover:bg-white">
-          <Upload className="w-[18px] h-[18px]" />
-        </button>
+        {/* Feedback (phones: there's no sidebar, and nothing floats over the recipe) */}
+        {!hasSidebar && <FeedbackButton variant="ghost" />}
       </div>
       <div className="flex items-center gap-3.5">
         <DishImage dish={dish} alt={dish.name} className="w-20 h-20 md:w-24 md:h-24 rounded-2xl object-cover shrink-0 bg-canvas" />
         <h2 className="font-display text-[26px] md:text-[30px] font-extrabold tracking-tight leading-[1.1] text-ink">{dish.name}</h2>
       </div>
+      {partTool?.kind === 'split' && <PartsTool dish={dish} onClose={() => setPartTool(null)} />}
+      {partTool?.kind === 'swap' && <SwapPart dish={dish} part={partTool.part} onClose={() => setPartTool(null)} />}
       {importError && (
         <div role="alert" className="rounded-2xl bg-red-50 border border-red-200 pl-4 pr-1.5 py-1.5 flex items-center gap-2 text-sm text-red-800">
           <span className="flex-1">{importError}</span>
@@ -557,6 +631,8 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
                 dish={dish}
                 portions={portions}
                 scrollRef={ingredScrollRef}
+                onSwap={part => setPartTool({ kind: 'swap', part })}
+                onSplit={() => setPartTool({ kind: 'split' })}
               />
             </div>
           </div>
@@ -599,6 +675,8 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
           dish={dish}
           portions={portions}
           scrollRef={ingredScrollRef}
+          onSwap={part => setPartTool({ kind: 'swap', part })}
+          onSplit={() => setPartTool({ kind: 'split' })}
         />
       </div>
     </div>

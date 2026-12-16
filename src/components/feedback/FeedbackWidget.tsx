@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
+import { create } from 'zustand'
 import { Bug, Lightbulb, Loader2, MessageSquarePlus, Send } from 'lucide-react'
-import SubPage, { type SubPageHandle, useSubPageOpen } from '../common/SubPage'
+import SubPage, { type SubPageHandle } from '../common/SubPage'
 import { useIsDesktop } from '../../hooks/useDevice'
 import { useWeekStore } from '../../store/weekStore'
 import { useLibraryStore } from '../../store/libraryStore'
@@ -23,11 +24,40 @@ const PAGE_LABELS: Record<string, string> = {
 
 type SubmitState = 'idle' | 'sending' | 'sent' | 'error'
 
+/** Whether the feedback page is open: the desktop sidebar has its own button for it. */
+const useFeedbackOpen = create<{ open: boolean }>(() => ({ open: false }))
+export const openFeedback = () => useFeedbackOpen.setState({ open: true })
+
+const BUTTON_CLASS = {
+  /** Desktop sidebar: a round white button. */
+  round: 'w-12 h-12 rounded-full bg-white text-ink border border-line shadow-[0_4px_16px_rgba(21,23,26,0.10)] hover:bg-canvas active:scale-95',
+  /** Page headers and the recipe toolbar: quiet, like the other icons there. */
+  ghost: 'w-10 h-10 rounded-full text-ink-muted hover:text-ink hover:bg-white',
+}
+
+/**
+ * The feedback button. It always sits in the layout (desktop sidebar, page
+ * headers, the recipe toolbar) and never floats, so it can't cover anything.
+ */
+export function FeedbackButton({ variant = 'round', className = '' }: { variant?: keyof typeof BUTTON_CLASS; className?: string }) {
+  return (
+    <button
+      onClick={openFeedback}
+      className={`${BUTTON_CLASS[variant]} flex items-center justify-center shrink-0 transition-all ${className}`}
+      aria-label="Ge feedback"
+      title="Rapportera en bugg eller ge ett förslag"
+    >
+      <MessageSquarePlus className={variant === 'round' ? 'w-5 h-5' : 'w-[18px] h-[18px]'} />
+    </button>
+  )
+}
+
 export default function FeedbackWidget() {
   const isDesktop = useIsDesktop()
   const location = useLocation()
 
-  const [open, setOpen] = useState(false)
+  const open = useFeedbackOpen(s => s.open)
+  const setOpen = (open: boolean) => useFeedbackOpen.setState({ open })
   const [type, setType] = useState<FeedbackType>('bug')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -40,7 +70,6 @@ export default function FeedbackWidget() {
   const gameStore = useGameStore()
 
   const pageRef = useRef<SubPageHandle>(null)
-  const subPageOpen = useSubPageOpen()
 
   function close() {
     setOpen(false)
@@ -92,26 +121,8 @@ export default function FeedbackWidget() {
     }
   }
 
-  // Desktop: sits in the sidebar above the save status. Mobile: above the floating tab bar
-  // (pages keep bottom padding for it), so it never covers headers or actions.
-  const bottomOffset = isDesktop ? 120 : 104
-  const buttonSize   = 48
-
   return (
     <>
-      {!subPageOpen && <div
-        className="fixed right-4 md:right-auto md:left-7 z-40"
-        style={{ top: `calc(100dvh - ${bottomOffset + buttonSize}px)` }}
-      >
-        <button
-          onClick={() => setOpen(true)}
-          className="w-12 h-12 rounded-full bg-white text-ink border border-line shadow-[0_4px_16px_rgba(21,23,26,0.10)] flex items-center justify-center hover:bg-canvas active:scale-95 transition-all"
-          aria-label="Ge feedback"
-        >
-          <MessageSquarePlus className="w-5 h-5" />
-        </button>
-      </div>}
-
       {open && (
         <SubPage ref={pageRef} title="Skicka feedback" onClose={close}>
           {state === 'sent' ? (

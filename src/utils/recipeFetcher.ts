@@ -1,10 +1,11 @@
 import { v4 as uuid } from 'uuid'
 import type { Ingredient, RecipeSiteRule, RecipeStep, ShoppingCategory } from '../types'
 import { categoryFor, classifyIngredient } from '../data/categories'
-import { extractRecipeWithAi } from '../api/anthropic'
+import { extractRecipeWithAi, extractRecipeFromTextWithAi } from '../api/anthropic'
 import { useSettingsStore } from '../store/settingsStore'
 import { recordAiUsage } from '../store/aiUsage'
 import { proxiedUrl } from '../api/proxy'
+import { cleanPartName, partKey, tidyParts } from './recipeParts'
 
 // Any https page can be fetched. Parsing is tried in this order:
 //   1. hand-written parsers for a few Swedish sites
@@ -13,6 +14,13 @@ import { proxiedUrl } from '../api/proxy'
 //   4. common recipe-plugin markup and an "Ingredienser"-heading heuristic
 //   5. AI extraction — which also returns selectors that are verified and saved
 //      as a learned rule, so the next recipe from that site needs no AI call.
+//
+// Some sites refuse automatic fetching (ICA's bot protection answers 403 to
+// every server, ours included). We don't try to get around that: the user
+// copies the recipe from the page instead and pastes it (parseRecipeText).
+//
+// Sub-headings in a recipe's ingredient list ("Gurksallad", "Sås:") become the
+// ingredients' parts (delmoment, see recipeParts.ts) instead of being dropped.
 
 
 // ── Fraction / amount parsing ─────────────────────────────────────────────────
@@ -335,6 +343,9 @@ const COMPONENT_SUFFIXES = /sås$|marinad$|deg$|smet$|fyllning$|glasyr$|buljong$
 function isLikelyHeader(s: string): boolean {
   if (/\d/.test(s)) return false                              // has a number → ingredient
   const words = s.trim().split(/\s+/)
+  if (/[:：]\s*$/.test(s) && words.length <= 5) return true   // "Till gurksalladen:"
+  if (s.length > 2 && s === s.toUpperCase() && /\p{Lu}/u.test(s) && words.length <= 4) return true  // "SÅS"
+
   if (words.length > 2) return false                          // 3+ words → ingredient description
   const lower = s.toLowerCase()
   // Single-word compound names ending in sauce/component suffixes are headers
@@ -343,13 +354,39 @@ function isLikelyHeader(s: string): boolean {
   return !knownIngredient
 }
 
-function buildIngredients(strings: string[], portionsBase: number): Ingredient[] {
-  return strings
-    .filter(s => s && !isLikelyHeader(s))
-    .map(raw => {
-      const { amount, unit, name } = parseIngredientString(raw)
-      return { id: uuid(), name, amount, unit, category: guessCategory(name), portionsBase }
-    })
+/** Ingredient rows from lines; a heading line names the part the rows after it belong to. */
+function buildIngredients(strings: string[], portionsBase: number, dishName?: string): Ingredient[] {
+  let part: string | undefined
+  const out: Ingredient[] = []
+  for (const raw of strings) {
+    const s = raw?.trim()
+    if (!s) continue
+    if (isLikelyHeader(s)) { part = cleanPartName(s); continue }
+    const { amount, unit, name } = parseIngredientString(s)
+    out.push({ id: uuid(), name, amount, unit, category: guessCategory(name), portionsBase, ...(part ? { part } : {}) })
+  }
+  return tidyParts(out, dishName)
+}
+
+/**
+ * Steps from lines; a short line without a full stop that ends in ":" or
+ * names one of the recipe's parts is that part's heading.
+ */
+function stepsWithParts(lines: string[], parts: string[]): RecipeStep[] | undefined {
+  const known = new Set(parts.map(partKey))
+  let part: string | undefined
+  const steps: RecipeStep[] = []
+  for (const raw of lines) {
+    const t = raw.trim()
+    if (!t) continue
+    const short = t.length <= 40 && !/[.!?]$/.test(t)
+    if (short && (/[:：]$/.test(t) || known.has(partKey(cleanPartName(t))))) {
+      part = parts.find(p => partKey(p) === partKey(cleanPartName(t))) ?? cleanPartName(t)
+      continue
+    }
+    steps.push({ id: uuid(), text: t, ...(part ? { part } : {}) })
+  }
+  return steps.length ? steps : undefined
 }
 
 // ── Instructions extraction ───────────────────────────────────────────────────
@@ -357,7 +394,8 @@ function buildIngredients(strings: string[], portionsBase: number): Ingredient[]
 function extractInstructions(raw: unknown): RecipeStep[] {
   if (!raw) return []
 
-  const texts: string[] = []
+  const sectioned: Array<{ text: string; part?: string }> = []
+  const texts = { push: (...t: string[]) => sectioned.push(...t.map(text => ({ text }))) }
 
   if (typeof raw === 'string') {
     texts.push(...raw.split(/\n+/).map(s => s.trim()).filter(Boolean))
@@ -368,9 +406,10 @@ function extractInstructions(raw: unknown): RecipeStep[] {
       } else if (item && typeof item === 'object') {
         const obj = item as Record<string, unknown>
         if (obj['@type'] === 'HowToSection' && Array.isArray(obj.itemListElement)) {
+          const part = typeof obj.name === 'string' && obj.name.trim() ? cleanPartName(obj.name) : undefined
           for (const sub of obj.itemListElement) {
             const t = ((sub as Record<string, unknown>).text ?? (sub as Record<string, unknown>).name ?? '') as string
-            if (t.trim()) texts.push(t.trim())
+            if (t.trim()) sectioned.push({ text: t.trim(), part })
           }
         } else {
           const t = ((obj.text ?? obj.name) ?? '') as string
@@ -380,7 +419,7 @@ function extractInstructions(raw: unknown): RecipeStep[] {
     }
   }
 
-  return texts.map(text => ({ id: uuid(), text }))
+  return tidyParts(sectioned.map(({ text, part }) => ({ id: uuid(), text, ...(part ? { part } : {}) })))
 }
 
 // ── Generic DOM helpers ───────────────────────────────────────────────────────
@@ -590,9 +629,20 @@ export interface RecipeFetchResult {
 }
 
 function finish(e: Extracted, source: RecipeSource): RecipeFetchResult | null {
-  const ingredients = buildIngredients(e.ingredientStrings, e.portionsBase)
+  const ingredients = buildIngredients(e.ingredientStrings, e.portionsBase, e.title)
   if (ingredients.length === 0) return null
   return { ingredients, portionsBase: e.portionsBase, title: e.title, instructions: e.instructions, source }
+}
+
+/** Sites known to refuse automatic fetching (bot protection): no point asking. */
+const BLOCKED_SITES: Array<[RegExp, string]> = [[/(^|\.)ica\.se$/i, 'ICA']]
+
+/** The site won't let the app fetch the page: the recipe has to be copied and pasted instead. */
+export class RecipeBlockedError extends Error {
+  constructor(site: string) {
+    super(`${site} stoppar automatisk hämtning av sina recept. Öppna receptet, markera allt (⌘A eller Ctrl+A), kopiera och klistra in det här nedanför.`)
+    this.name = 'RecipeBlockedError'
+  }
 }
 
 export async function fetchRecipeFromUrl(url: string): Promise<RecipeFetchResult> {
@@ -608,7 +658,11 @@ export async function fetchRecipeFromUrl(url: string): Promise<RecipeFetchResult
   const hostname = parsedUrl.hostname
   const host = hostKey(hostname)
 
+  const blocked = BLOCKED_SITES.find(([re]) => re.test(hostname))
+  if (blocked) throw new RecipeBlockedError(blocked[1])
   const res = await fetch(proxiedUrl(url))
+  // 403/429: the site's bot protection turned the request away.
+  if (res.status === 403 || res.status === 429) throw new RecipeBlockedError(host)
   if (!res.ok) throw new Error(`Kunde inte hämta sidan (HTTP ${res.status}).`)
   const html = await res.text()
   const doc = parseDoc(html)
@@ -662,7 +716,7 @@ export async function fetchRecipeFromUrl(url: string): Promise<RecipeFetchResult
   // 5. AI — and learn selectors for next time
   const ai = await extractRecipeWithAi(url, html, settings)
   const portionsBase = ai.servings ?? 4
-  const ingredients = buildIngredients(ai.ingredients, portionsBase)
+  const ingredients = buildIngredients(ai.ingredients, portionsBase, ai.title)
   if (ingredients.length === 0) throw new Error('Hittade inga ingredienser på sidan.')
   let learned = false
   try {
@@ -677,4 +731,87 @@ export async function fetchRecipeFromUrl(url: string): Promise<RecipeFetchResult
     source: 'ai',
     learned,
   }
+}
+
+// ── Pasted recipes ────────────────────────────────────────────────────────────
+
+/** Step numbers and portion pickers: page furniture, in the ingredients and the steps alike. */
+const FURNITURE = /^([-+−–]|\d+|steg \d+|portioner|antal portioner|\d+\s*(portioner|port\.?|personer|pers\.?))$/i
+/** Buttons and links next to an ingredient list ("Lägg i inköpslistan", "Skriv ut"). */
+const isButton = (l: string) => l.split(' ').length <= 4 && /(inköpslist|handla|skriv ut|spara|visa (fler|alla)|betyg)/i.test(l)
+/** Headings where the steps end on a recipe page. */
+const AFTER_STEPS = /^(tips|näringsvärden?( per portion)?|näring|betyg|betygsätt|kommentarer|recensioner|relaterade recept|fler recept|liknande recept|du kanske också gillar|annons)\s*[:!]?$/i
+/** A line that is only an amount and unit ("500 g", "1/2 dl"), its ingredient on the next line. */
+const AMOUNT_ONLY = new RegExp(`^(\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+[.,]?\\d*|[½¼¾⅓⅔])\\s*(${UNITS.join('|')})?\\.?$`, 'i')
+
+/** Recipe text with "Ingredienser" (and "Gör så här") headings, as copied from most recipe pages. */
+function fromPlainText(text: string): Extracted | null {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const start = lines.findIndex(l => INGREDIENT_HEADING.test(l))
+  const instrAt = lines.findIndex((l, i) => i > start && INSTRUCTION_HEADING.test(l))
+  let ing = start >= 0
+    ? lines.slice(start + 1, instrAt > start ? instrAt : undefined)
+    // No heading (just the list pasted): the lines up to the steps.
+    : lines.slice(0, instrAt >= 0 ? instrAt : undefined)
+  ing = ing.filter(l => !FURNITURE.test(l) && !isButton(l))
+  // "500 g" + "kycklingfilé" on two lines → one row.
+  const joined: string[] = []
+  for (let i = 0; i < ing.length; i++) {
+    if (AMOUNT_ONLY.test(ing[i]) && i + 1 < ing.length && !AMOUNT_ONLY.test(ing[i + 1])) { joined.push(`${ing[i]} ${ing[i + 1]}`); i++ }
+    else joined.push(ing[i])
+  }
+  // Ingredient rows are short; most have an amount or are known ingredients.
+  const rows = joined.filter(l => l.length <= 120)
+  const looksRight = rows.filter(l => /\d|[½¼¾]/.test(l) || classifyIngredient(l.toLowerCase()) !== null).length
+  if (rows.length < 2 || looksRight < rows.length * 0.5) return null
+  let steps: string[] = []
+  if (instrAt >= 0) {
+    for (const l of lines.slice(instrAt + 1)) {
+      if (AFTER_STEPS.test(l)) break
+      if (!FURNITURE.test(l)) steps.push(l.replace(/^\d+[.)]\s+/, ''))
+    }
+  }
+  steps = steps.filter(l => l.length > 1)
+  return { ingredientStrings: rows, portionsBase: portionsFromText(text), instructions: steps.length ? steps.map(text => ({ id: uuid(), text })) : undefined }
+}
+
+/**
+ * A recipe the user copied from a page and pasted (sites that refuse
+ * automatic fetching, or a recipe from a book or a message). The copied
+ * markup is used when the clipboard has it (lists and headings survive), then
+ * the plain text, then AI.
+ */
+export async function parseRecipeText(text: string, html?: string, url?: string): Promise<RecipeFetchResult> {
+  if (!text.trim() && !html?.trim()) throw new Error('Klistra in receptet först.')
+  const host = url ? (() => { try { return hostKey(new URL(url).hostname) } catch { return '' } })() : ''
+  const learnedRule = host ? useSettingsStore.getState().settings.recipeSiteRules?.[host] : undefined
+  const withParts = (r: RecipeFetchResult): RecipeFetchResult => {
+    const parts = [...new Set(r.ingredients.map(i => i.part).filter((p): p is string => !!p))]
+    const steps = r.instructions && stepsWithParts(r.instructions.map(s => s.text), parts)
+    return steps ? { ...r, instructions: r.instructions!.some(s => s.part) ? r.instructions : steps } : r
+  }
+
+  if (html?.trim()) {
+    const doc = parseDoc(html)
+    const ld = fromJsonLd(html)
+    const fromLd = ld && finish(ld, 'json-ld')
+    if (fromLd) return withParts(fromLd)
+    const rule = learnedRule && fromRule(doc, learnedRule)
+    const fromLearned = rule && finish(rule, 'learned')
+    if (fromLearned) return withParts(fromLearned)
+    const h = fromHeuristics(doc)
+    const fromMarkup = h && finish(h, 'heuristic')
+    if (fromMarkup && fromMarkup.ingredients.length >= 2) return withParts(fromMarkup)
+  }
+
+  const plain = fromPlainText(text || (html ? parseDoc(html).body.innerText ?? '' : ''))
+  const fromText = plain && finish(plain, 'heuristic')
+  if (fromText) return withParts(fromText)
+
+  const ai = await extractRecipeFromTextWithAi(text, useSettingsStore.getState().settings)
+  const portionsBase = ai.servings ?? 4
+  const ingredients = buildIngredients(ai.ingredients, portionsBase, ai.title)
+  if (ingredients.length === 0) throw new Error('Hittade inga ingredienser i texten.')
+  const parts = [...new Set(ingredients.map(i => i.part).filter((p): p is string => !!p))]
+  return { ingredients, portionsBase, title: ai.title, instructions: stepsWithParts(ai.instructions, parts), source: 'ai' }
 }

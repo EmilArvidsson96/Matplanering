@@ -11,6 +11,7 @@ const LABEL: Record<AiFeature, string> = {
   cleanup: 'Städa inköpslistan',
   calibrate: 'Priser från kvitton',
   split: 'Tydligare steg',
+  parts: 'Delmoment',
   improve: 'Förbättringsförslag',
   recipe: 'Tolka recept',
 }

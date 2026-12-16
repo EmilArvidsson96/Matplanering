@@ -7,7 +7,9 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { CATEGORY_ORDER, CATEGORY_LABELS, categoryFor } from '../../data/categories'
 import { useWeekStore } from '../../store/weekStore'
 import { dishMostCommonMonth, MONTH_NAMES } from '../../utils/weekUtils'
-import { fetchRecipeFromUrl, type RecipeFetchResult } from '../../utils/recipeFetcher'
+import { fetchRecipeFromUrl, RecipeBlockedError, type RecipeFetchResult } from '../../utils/recipeFetcher'
+import { partsOf } from '../../utils/recipeParts'
+import RecipePasteBox from './RecipePasteBox'
 import SubPage, { type SubPageHandle } from '../common/SubPage'
 import SegmentedControl from '../common/SegmentedControl'
 import DishImagePicker from './DishImagePicker'
@@ -138,6 +140,8 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
   const isDesktop = useIsDesktop()
   const [fetchStatus, setFetchStatus] = useState<{ state: 'idle' | 'loading' | 'error'; error: string; info?: string }>({ state: 'idle', error: '' })
   const fetchCacheRef = useRef<{ url: string; promise: Promise<RecipeFetchResult> } | null>(null)
+  /** The paste box: opened by hand, or when the site refuses to be fetched (ICA). */
+  const [paste, setPaste] = useState<{ open: boolean; hint?: string }>({ open: false })
 
   // Live copy, so a picture found in the background shows up while editing.
   const liveDish = useLibraryStore(s => (dish ? s.dishes.find(d => d.id === dish.id) ?? dish : null))
@@ -248,37 +252,50 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
   async function handleFetch(field: 'ingredients' | 'instructions') {
     setFetchStatus({ state: 'loading', error: '' })
     try {
-      const data = await getRecipeData()
-      const info = data.source === 'ai'
-        ? data.learned
-          ? 'Okänd sajt – tolkad med AI. Appen har lärt sig sajten och hämtar utan AI nästa gång.'
-          : 'Okänd sajt – tolkad med AI. Kontrollera resultatet.'
-        : undefined
-      const found = field === 'ingredients' ? data.ingredients.length > 0 : !!data.instructions?.length
-      if (!found) {
-        setFetchStatus({
-          state: 'error',
-          error: field === 'ingredients' ? 'Hittade inga ingredienser i receptet.' : 'Hittade inga instruktioner i receptet.',
-        })
+      applyRecipe(await getRecipeData(), field)
+    } catch (e) {
+      if (e instanceof RecipeBlockedError) {
+        // Not an error the user can fix by trying again: show the way that works.
+        setFetchStatus({ state: 'idle', error: '' })
+        setPaste({ open: true, hint: e.message })
         return
       }
-      // Use everything the fetch found: the requested field always, and the
-      // other one too if it's still empty (an AI parse returns both at once).
-      const patch: Partial<Dish> = {}
-      const wantIngredients = field === 'ingredients' || (form.ingredients.length === 0 && data.ingredients.length > 0)
-      const wantInstructions = field === 'instructions'
-        || (form.instructions.every(s => !s.text.trim()) && !!data.instructions?.length)
-      if (wantIngredients) patch.ingredients = data.ingredients
-      if (wantInstructions) patch.instructions = data.instructions!
-      if (form.name.trim() === '' && data.title) patch.name = data.title
-      setForm(f => ({ ...f, ...patch }))
-      // Existing recipe: save the fetched data right away so it isn't lost if
-      // the editor is closed without pressing Spara (AI fetches cost money).
-      if (dish) updateDish(dish.id, { ...patch, recipeUrl: form.recipeUrl })
-      setFetchStatus({ state: 'idle', error: '', info })
-    } catch (e) {
       setFetchStatus({ state: 'error', error: e instanceof Error ? e.message : 'Okänt fel' })
     }
+  }
+
+  /**
+   * Use a fetched or pasted recipe: the requested field always (both for a
+   * paste), and the other one too if it's still empty (an AI parse returns
+   * both at once). The name too, while it's empty.
+   */
+  function applyRecipe(data: RecipeFetchResult, field: 'ingredients' | 'instructions' | 'both') {
+    const info = data.source === 'ai'
+      ? data.learned
+        ? 'Okänd sajt – tolkad med AI. Appen har lärt sig sajten och hämtar utan AI nästa gång.'
+        : field === 'both' ? 'Receptet lästes av med AI. Kontrollera resultatet.' : 'Okänd sajt – tolkad med AI. Kontrollera resultatet.'
+      : field === 'both' ? 'Receptet är inläst. Kontrollera ingredienser och steg.' : undefined
+    const found = field === 'instructions' ? !!data.instructions?.length : data.ingredients.length > 0
+    if (!found) {
+      setFetchStatus({
+        state: 'error',
+        error: field === 'instructions' ? 'Hittade inga instruktioner i receptet.' : 'Hittade inga ingredienser i receptet.',
+      })
+      return
+    }
+    const patch: Partial<Dish> = {}
+    const wantIngredients = field !== 'instructions' || (form.ingredients.length === 0 && data.ingredients.length > 0)
+    const wantInstructions = (field !== 'ingredients' && !!data.instructions?.length)
+      || (form.instructions.every(s => !s.text.trim()) && !!data.instructions?.length)
+    if (wantIngredients) patch.ingredients = data.ingredients
+    if (wantInstructions) patch.instructions = data.instructions!
+    if (form.name.trim() === '' && data.title) patch.name = data.title
+    setForm(f => ({ ...f, ...patch }))
+    // Existing recipe: save the fetched data right away so it isn't lost if
+    // the editor is closed without pressing Spara (AI fetches cost money).
+    if (dish) updateDish(dish.id, { ...patch, recipeUrl: form.recipeUrl })
+    setFetchStatus({ state: 'idle', error: '', info })
+    setPaste({ open: false })
   }
 
   const tabs: { id: EditorTab; label: string; short: string; count?: number }[] = [
@@ -298,7 +315,33 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
       {!fetchStatus.error && fetchStatus.info && (
         <p className="text-sm text-brand-700 mt-2">{fetchStatus.info}</p>
       )}
+      {paste.open ? (
+        <div className="mt-3">
+          <RecipePasteBox
+            url={form.recipeUrl}
+            hint={paste.hint}
+            autoFocus
+            bg={isDesktop ? 'bg-canvas' : 'bg-white'}
+            onParsed={r => applyRecipe(r, 'both')}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setPaste({ open: true })}
+          className="mt-2 px-1 text-[13px] font-semibold text-brand-700 hover:underline"
+        >
+          Eller klistra in receptet
+        </button>
+      )}
     </>
+  )
+  /** Part names already in the recipe, offered when naming another ingredient's part. */
+  const knownParts = partsOf(form)
+  const partList = (
+    <datalist id="dish-parts">
+      {knownParts.map(p => <option key={p} value={p} />)}
+    </datalist>
   )
 
   const urlField = (action: React.ReactNode) => (
@@ -441,11 +484,13 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
 
       {form.ingredients.length > 0 && (isDesktop ? (
         <div className="card overflow-hidden border border-line-soft">
-          <div className="grid grid-cols-[2fr_90px_100px_1.3fr_44px] gap-2.5 px-4 py-2.5 bg-canvas/60 text-xs font-semibold text-ink-muted">
-            <span>Ingrediens</span><span>Mängd</span><span>Enhet</span><span>Kategori</span><span />
+          {partList}
+          <div className="grid grid-cols-[2fr_80px_80px_1.2fr_1.1fr_44px] gap-2.5 px-4 py-2.5 bg-canvas/60 text-xs font-semibold text-ink-muted">
+            <span>Ingrediens</span><span>Mängd</span><span>Enhet</span><span>Kategori</span>
+            <span title="Vilken del av rätten ingrediensen hör till, t.ex. Gurksallad. Tomt = rätten själv.">Delmoment</span><span />
           </div>
           {form.ingredients.map(ing => (
-            <div key={ing.id} className="grid grid-cols-[2fr_90px_100px_1.3fr_44px] gap-2.5 px-4 py-2 items-center border-t border-line-soft">
+            <div key={ing.id} className="grid grid-cols-[2fr_80px_80px_1.2fr_1.1fr_44px] gap-2.5 px-4 py-2 items-center border-t border-line-soft">
               <input
                 aria-label="Ingrediens"
                 placeholder="Ingrediens"
@@ -469,6 +514,14 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
               >
                 {CATEGORY_ORDER.map(c => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
               </select>
+              <input
+                aria-label="Delmoment"
+                placeholder="–"
+                list="dish-parts"
+                value={ing.part ?? ''}
+                onChange={e => updateIngredient(ing.id, { part: e.target.value || undefined })}
+                className="cell"
+              />
               <button
                 type="button"
                 onClick={() => removeIngredient(ing.id)}
@@ -489,8 +542,11 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
               onClick={() => setEditingIngId(ing.id)}
               className={`w-full min-h-[52px] px-4 flex items-center gap-3 text-left ${i > 0 ? 'border-t border-line-soft' : ''}`}
             >
-              <span className={`flex-1 text-[15px] truncate ${ing.name ? 'text-ink' : 'text-ink-faint italic'}`}>
-                {ing.name || 'Namnlös'}
+              <span className="flex-1 min-w-0">
+                <span className={`block text-[15px] truncate ${ing.name ? 'text-ink' : 'text-ink-faint italic'}`}>
+                  {ing.name || 'Namnlös'}
+                </span>
+                {ing.part && <span className="block text-[11px] text-ink-muted truncate">{ing.part}</span>}
               </span>
               <span className="text-[15px] font-semibold text-ink whitespace-nowrap">
                 {formatAmount(ing.amount)} {ing.unit}
@@ -516,8 +572,8 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
 
   const steg = (
     <div className="space-y-3">
-      {form.recipeUrl.trim() && (
-        <div>
+      <div>
+        {form.recipeUrl.trim() && (
           <button
             type="button"
             onClick={() => handleFetch('instructions')}
@@ -527,9 +583,9 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
             <Download className="w-4 h-4" />
             {fetchStatus.state === 'loading' ? 'Hämtar…' : 'Hämta instruktioner från länken'}
           </button>
-          {fetchMessages}
-        </div>
-      )}
+        )}
+        {fetchMessages}
+      </div>
       {form.instructions.length === 0 && (
         <p className="text-sm text-ink-muted px-1">Inga steg än.</p>
       )}
@@ -790,6 +846,18 @@ export default function DishEditor({ dish, initialName, onClose, onSaved }: Prop
                   {u}
                 </button>
               ))}
+            </div>
+            <div>
+              <label htmlFor="ing-part" className="field-label">Delmoment</label>
+              {partList}
+              <input
+                id="ing-part"
+                list="dish-parts"
+                value={editingIng.part ?? ''}
+                onChange={e => updateIngredient(editingIng.id, { part: e.target.value || undefined })}
+                placeholder="T.ex. Gurksallad (tomt = rätten själv)"
+                className="field"
+              />
             </div>
             <div>
               <label htmlFor="ing-cat" className="field-label">Kategori i inköpslistan</label>

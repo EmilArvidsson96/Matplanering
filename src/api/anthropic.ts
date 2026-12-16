@@ -109,10 +109,15 @@ async function callTool<T>(c: ToolCall): Promise<T | undefined> {
       method: 'POST',
       headers: ANTHROPIC_HEADERS(c.apiKey),
       body: JSON.stringify(requestBody(c)),
+      // A call that never answers would leave whatever waits for it (a store job, a spinner) stuck:
+      // allow about as long as the longest answer takes to write.
+      signal: AbortSignal.timeout(Math.max(60_000, c.maxTokens * 30)),
     })
   } catch (e) {
-    recordAiUsage({ ...base, error: e instanceof Error ? e.message : String(e), ms: Date.now() - started })
-    throw e
+    const timedOut = e instanceof Error && e.name === 'TimeoutError'
+    const err = timedOut ? new Error('AI:n svarade inte i tid') : e
+    recordAiUsage({ ...base, error: err instanceof Error ? err.message : String(err), ms: Date.now() - started })
+    throw err
   }
   if (!res.ok) {
     const err = await apiError(res)
@@ -542,6 +547,78 @@ export async function splitInstructions(
 }
 
 // ════════════════════════════════════════════════════════════════════════
+// Split a recipe into its parts (delmoment)
+// ════════════════════════════════════════════════════════════════════════
+
+const PARTS_TOOL = {
+  name: 'submit_parts',
+  description: 'Lämna in receptets delmoment.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      parts: {
+        type: 'array',
+        description: 'Delmomenten i den ordning de lagas. Tom lista om receptet inte består av separata delar.',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Kort vardagligt namn med stor begynnelsebokstav, t.ex. "Gurksallad", "Hoisinkyckling", "Sås".' },
+            ingredients: { type: 'array', items: { type: 'integer' }, description: 'Numren på ingredienserna som hör till delmomentet.' },
+            steps: { type: 'array', items: { type: 'integer' }, description: 'Numren på stegen som hör till delmomentet.' },
+          },
+          required: ['name', 'ingredients', 'steps'],
+        },
+      },
+    },
+    required: ['parts'],
+  },
+} as const
+
+const PARTS_SYSTEM = `Du delar upp recept i delmoment för en svensk matplaneringsapp. Ett delmoment är en del av rätten som lagas för sig och som man skulle kunna byta mot en annan, t.ex. "Hoisinkyckling med gurksallad" → "Hoisinkyckling" och "Gurksallad", eller "Fiskgratäng med potatismos" → "Fiskgratäng" och "Potatismos".
+Regler:
+1. 2–4 delmoment, och bara om receptet verkligen består av separata delar. Annars en tom lista.
+2. Varje ingrediens och varje steg hör till högst ett delmoment. Det som används i flera delar eller bara till servering (salt, olja, ris att servera till) kan lämnas utan.
+3. Använd ingrediensernas och stegens nummer exakt som de står.`
+
+export interface AiRecipePart { name: string; ingredients: number[]; steps: number[] }
+
+/** The recipe's parts as the AI sees them (indexes into its ingredients and steps). */
+export async function splitRecipeIntoParts(dish: Dish, settings: AppSettings): Promise<AiRecipePart[]> {
+  const apiKey = settings.anthropicApiKey?.trim()
+  if (!apiKey) throw new Error('Ingen API-nyckel angiven. Lägg till den under Inställningar.')
+  if (dish.ingredients.length < 2) throw new Error('Receptet har för få ingredienser att dela upp.')
+  const content = [
+    `Recept: ${dish.name}`,
+    'Ingredienser:',
+    ...dish.ingredients.map((i, n) => `${n + 1}. ${i.amount ? `${i.amount} ${i.unit} ` : ''}${i.name}`),
+    'Steg:',
+    ...(dish.instructions ?? []).map((s, n) => `${n + 1}. ${s.text}`),
+  ].join('\n')
+  const r = await callTool<{ parts?: unknown }>({
+    feature: 'parts',
+    apiKey,
+    model: MODEL_IDS[settings.aiModel ?? 'haiku'],
+    maxTokens: 2048,
+    system: PARTS_SYSTEM,
+    tool: PARTS_TOOL,
+    content,
+    items: 1,
+  })
+  if (!r || !Array.isArray(r.parts)) throw new Error('AI returnerade inget giltigt svar.')
+  const nums = (v: unknown, max: number) => Array.isArray(v)
+    ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= max).map(n => n - 1))]
+    : []
+  return r.parts
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object' && typeof (p as { name?: unknown }).name === 'string')
+    .map(p => ({
+      name: String(p.name).trim(),
+      ingredients: nums(p.ingredients, dish.ingredients.length),
+      steps: nums(p.steps, (dish.instructions ?? []).length),
+    }))
+    .filter(p => p.name && p.ingredients.length > 0)
+}
+
+// ════════════════════════════════════════════════════════════════════════
 // Recipe improvement suggestions (Sonnet)
 // ════════════════════════════════════════════════════════════════════════
 
@@ -776,6 +853,63 @@ export async function extractRecipeWithAi(
     instructionSelector: optStr(r.instructionSelector),
     titleSelector: optStr(r.titleSelector),
     servingsSelector: optStr(r.servingsSelector),
+  }
+}
+
+const RECIPE_TEXT_TOOL = {
+  name: 'submit_recipe',
+  description: 'Lämna in receptet som finns i den inklistrade texten.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      found: { type: 'boolean', description: 'false om texten inte innehåller något recept.' },
+      title: { type: 'string', description: 'Receptets namn, exakt som i texten.' },
+      servings: { type: 'integer', description: 'Antal portioner receptet är skrivet för (gissa 4 om det inte anges).' },
+      ingredients: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Varje ingrediensrad ordagrant, med mängd och enhet (t.ex. "2 dl grädde"). Har receptet delmoment med egna rubriker (t.ex. "Gurksallad", "Sås"), lägg rubriken som en egen rad som slutar med kolon ("Gurksallad:") före dess ingredienser.',
+      },
+      instructions: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Tillagningsstegen ordagrant, ett steg per element. Delmomentens rubriker som egna element som slutar med kolon, som för ingredienserna.',
+      },
+    },
+    required: ['found', 'ingredients', 'instructions'],
+  },
+} as const
+
+const RECIPE_TEXT_SYSTEM = `Du läser av recept för en svensk matplaneringsapp. Användaren har kopierat en receptsida (ofta hela sidan, med menyer, reklam och kommentarer) och klistrat in texten.
+Hitta receptet i texten: titel, antal portioner, ingredienser och tillagningssteg. Skriv av texten ordagrant – översätt eller ändra inget – och hoppa över allt som inte hör till receptet (menyer, knappar, betyg, näringsvärden, kommentarer, andra recept).
+Om texten inte innehåller något recept, sätt found=false och lämna tomma listor.`
+
+/** The recipe in text the user pasted (copied from a page the app may not fetch itself). */
+export async function extractRecipeFromTextWithAi(text: string, settings: AppSettings): Promise<AiRecipeExtraction> {
+  const apiKey = settings.anthropicApiKey?.trim()
+  if (!apiKey) {
+    throw new Error('Kunde inte hitta ingredienserna i texten. Klistra in från rubriken "Ingredienser" och nedåt, eller lägg till en Anthropic API-nyckel under Inställningar så kan AI läsa av texten.')
+  }
+  const r = await callTool<Partial<AiRecipeExtraction> & { found?: boolean }>({
+    feature: 'recipe',
+    apiKey,
+    model: MODEL_IDS[settings.aiModel ?? 'haiku'],
+    maxTokens: 8192,
+    system: RECIPE_TEXT_SYSTEM,
+    tool: RECIPE_TEXT_TOOL,
+    content: `Inklistrad text:\n${text.slice(0, 60_000)}`,
+    items: 1,
+  })
+  if (!r) throw new Error('AI returnerade inget giltigt svar.')
+  const strList = (v: unknown) =>
+    Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map(s => s.trim()) : []
+  const ingredients = strList(r.ingredients)
+  if (r.found === false || ingredients.length === 0) throw new Error('Hittade inget recept i texten.')
+  return {
+    title: typeof r.title === 'string' && r.title.trim() ? r.title.trim() : undefined,
+    servings: typeof r.servings === 'number' && r.servings > 0 ? Math.round(r.servings) : undefined,
+    ingredients,
+    instructions: strList(r.instructions),
   }
 }
 

@@ -16,6 +16,7 @@ import ChangelogPage from '../whatsnew/ChangelogPage'
 import { NewDot, VersionLine, WhatsNewPrompt } from '../whatsnew/WhatsNew'
 import { useRecentChanges, useWhatsNewStore } from '../../store/whatsNewStore'
 import type { SaveStatus, SaveError } from '../../hooks/useAutoSave'
+import { FeedbackButton } from '../feedback/FeedbackWidget'
 
 interface Props {
   logout: () => void
@@ -160,7 +161,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
   if (isDesktop) {
     return (
       <div className="flex h-screen bg-canvas">
-        <aside className="w-60 flex flex-col py-7 px-4 gap-1 shrink-0">
+        <aside className="w-60 flex flex-col py-7 px-4 gap-1 shrink-0 overflow-y-auto [scrollbar-width:none]">
           <div className="flex items-center gap-2.5 px-3 pb-6">
             <span className="w-8 h-8 rounded-[10px] bg-brand-600 text-white flex items-center justify-center">
               <UtensilsCrossed className="w-[18px] h-[18px]" />
@@ -170,9 +171,10 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           {PRIMARY_NAV.map(item => <SideItem key={item.to} {...item} />)}
           <div className="h-px bg-line mx-3 my-3" />
           {SECONDARY_NAV.map(item => <SideItem key={item.to} {...item} />)}
-          {/* Above the bottom group: the feedback button floats over the sidebar's lower part */}
           <div className="mt-4 empty:hidden"><WhatsNewPrompt compact /></div>
-          <div className="mt-auto flex flex-col gap-3 px-3.5">
+          {/* In the flow (not floating), so it never covers "Nytt i appen" on a short window */}
+          <div className="mt-auto pt-4 flex flex-col gap-3 px-3.5">
+            <FeedbackButton className="-ml-0.5" />
             <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />
             <button onClick={logout} className="text-xs text-ink-muted hover:text-ink text-left flex items-center gap-1.5">
               <LogOut className="w-3.5 h-3.5" /> Logga ut
@@ -226,7 +228,10 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           className="px-5 pb-4 flex flex-col gap-3"
           style={{ paddingTop: 'max(20px, calc(env(safe-area-inset-top) + 12px))' }}
         >
-          <PageHeader size="md" />
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0"><PageHeader size="md" /></div>
+            <FeedbackButton variant="ghost" className="-mr-2 -mt-1" />
+          </div>
           {saveStatus === 'error' && (
             <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3">
               <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />

@@ -11,6 +11,8 @@ import DishImage from '../common/DishImage'
 
 type WeekItem = { key: string; dish: Dish | null; name: string; portions: number; extra: ExtraType | null }
 import RecipeDetail from './RecipeDetail'
+import { FeedbackButton } from '../feedback/FeedbackWidget'
+import { searchHit } from '../../utils/recipeParts'
 
 export default function RecipePage() {
   const isDesktop = useIsDesktop()
@@ -41,10 +43,7 @@ export default function RecipePage() {
   const filtered = useMemo(() => {
     let list = dishes
     if (weekFilter) list = list.filter(d => weekDishIds.has(d.id))
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      list = list.filter(d => d.name.toLowerCase().includes(q))
-    }
+    if (search.trim()) list = list.filter(d => searchHit(d, search))
     return [...list].sort((a, b) => a.name.localeCompare(b.name, 'sv'))
   }, [dishes, search, weekFilter, weekDishIds])
 
@@ -168,7 +167,11 @@ export default function RecipePage() {
     <div className="flex flex-col h-full">
       {/* Search + filter bar */}
       <div className="px-4 pt-4 pb-3 space-y-3 border-b border-line-soft">
-        <h1 className="font-display text-[32px] font-extrabold tracking-tight leading-none md:text-2xl">Recept</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="flex-1 font-display text-[32px] font-extrabold tracking-tight leading-none md:text-2xl">Recept</h1>
+          {/* Desktop has it in the sidebar */}
+          {!isDesktop && <FeedbackButton variant="ghost" className="-mr-2" />}
+        </div>
         <div className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-muted" />
           <input
@@ -240,7 +243,13 @@ export default function RecipePage() {
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <DishImage dish={dish} className="w-9 h-9 rounded-lg object-cover shrink-0 bg-canvas" fallback={<span className="w-9 h-9 rounded-lg bg-canvas shrink-0" />} />
-                  <span className="text-[15px] font-medium text-ink truncate">{dish.name}</span>
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-medium text-ink truncate">{dish.name}</span>
+                    {(() => {
+                      const part = search.trim() ? searchHit(dish, search)?.part : undefined
+                      return part && <span className="block text-xs text-brand-700 truncate">Delmoment: {part}</span>
+                    })()}
+                  </span>
                 </span>
                 {weekDishIds.has(dish.id) && (
                   <span className="shrink-0 text-xs bg-brand-100 text-brand-700 rounded-full px-1.5 py-0.5">
