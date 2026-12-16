@@ -5,8 +5,10 @@ export interface ChangeEntry {
   sha: string
   /** When it landed on master (ISO 8601) */
   date: string
-  /** PR title or commit subject, cleaned of "feat:" style prefixes */
+  /** What changed, as its users would say it (changeNotes.json), else the PR title or commit subject */
   title: string
+  /** Why it is better: "Bättre för att …" */
+  why?: string
   pr?: number
   /** A bug fix rather than something new */
   fix?: boolean

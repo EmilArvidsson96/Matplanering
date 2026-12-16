@@ -43,6 +43,7 @@ function ChangeList({ entries, seenBefore }: { entries: ChangeEntry[]; seenBefor
                   />
                   <div className="flex-1 min-w-0">
                     <p className="text-[15px] leading-snug text-ink break-words">{entry.title}</p>
+                    {entry.why && <p className="mt-0.5 text-sm leading-snug text-ink-muted break-words">{entry.why}</p>}
                     {(isNew || entry.fix || entry.pr) && (
                       <p className="mt-1 flex flex-wrap gap-x-2.5 text-xs text-ink-faint">
                         {isNew && <span className="font-semibold text-brand-700">Ny</span>}

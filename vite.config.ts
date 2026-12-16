@@ -11,6 +11,10 @@ import { handleIca } from './cloudflare/recipe-proxy/worker.js'
 // ships (design prototype, docs, CI) are left out, as are ci:/chore:/… titles.
 // The deploy job checks out full history for this; without git (or history)
 // the app just shows package.json's version.
+// Each entry is told the way its users would put it: a plain title and why it
+// is better ("Bättre för att …"), from src/data/changeNotes.json or from the
+// lines "Nytt i appen: …" / "Bättre för att …" in the commit message (for a PR,
+// in any of its commits). Without either the git title is shown as it is.
 // Shape must match AppInfo in src/data/appInfo.ts.
 
 const MAX_CHANGES = 40
@@ -55,9 +59,40 @@ function toChange(sha: string, date: string, subject: string, body: string, file
   return { sha, date, title: title[0].toUpperCase() + title.slice(1), ...(pr ? { pr } : {}), ...(fix ? { fix } : {}) }
 }
 
+type Note = { title?: string; why?: string }
+
+function readNotes(): Record<string, Note> {
+  try {
+    return JSON.parse(readFileSync('src/data/changeNotes.json', 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+/** "Nytt i appen: …" and "Bättre för att …" lines in a commit message (the newest commit wins). */
+function noteFromMessage(message: string): Note {
+  const note: Note = {}
+  for (const raw of message.split('\n')) {
+    const line = raw.trim()
+    const title = line.match(/^Nytt i appen:\s*(.+)$/i)
+    if (title && !note.title) note.title = title[1].trim()
+    if (/^Bättre för att\b/i.test(line) && !note.why) note.why = line
+  }
+  return note
+}
+
+/** The note for one changelog line: changeNotes.json first, then the commit messages. */
+function noteFor(notes: Record<string, Note>, sha: string, pr: number | undefined, body: string, merge: boolean): Note {
+  const listed = (pr && notes[`#${pr}`]) || Object.entries(notes).find(([key]) => /^[0-9a-f]{7,}$/.test(key) && (key.startsWith(sha) || sha.startsWith(key)))?.[1]
+  if (listed) return listed
+  // A PR's merge commit only holds its title: look in the commits it brought in.
+  return noteFromMessage(merge ? git('log', '--format=%B', `${sha}^1..${sha}^2`) : body)
+}
+
 function readAppInfo() {
   const [commit = '', commitDate = ''] = git('log', '-1', '--format=%h%x1f%cI').split('\x1f')
   const pkgVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).version
+  const notes = readNotes()
   // Each record: hash, date, subject, body, then the files it changed (merges
   // compared with the previous master, so a PR's whole diff).
   const changes = git(
@@ -70,10 +105,15 @@ function readAppInfo() {
     .map(record => {
       const [sha, date, subject, body = '', fileList = ''] = record.split('\x1f')
       const files = fileList.split('\n').map(f => f.trim()).filter(Boolean)
-      return toChange(sha, date, subject, body, files)
+      const change = toChange(sha, date, subject, body, files)
+      return change && { change, body, merge: /^Merge pull request #/.test(subject) }
     })
     .filter(<T,>(c: T | null): c is T => c !== null)
     .slice(0, MAX_CHANGES)
+    .map(({ change, body, merge }) => {
+      const note = noteFor(notes, change.sha, change.pr, body, merge)
+      return { ...change, ...(note.title ? { title: note.title } : {}), ...(note.why ? { why: note.why } : {}) }
+    })
   const remote = git('remote', 'get-url', 'origin').match(/github\.com[:/](.+?)(\.git)?$/)
   return {
     // "2026-12-02T20:08:06+01:00" → "2026.12.2" (the committer's own calendar date)

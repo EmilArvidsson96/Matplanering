@@ -1,0 +1,171 @@
+{
+  "_comment": "Nytt i appen: a user-facing title and why the change is better, per PR number (\"#46\") or short commit hash. vite.config.ts reads this at build time. New commits can instead carry the lines \"Nytt i appen: …\" and \"Bättre för att …\" in their message (for a PR, in any of its commits).",
+  "#46": {
+    "title": "Inköp minns vilka varor AI:n har valt",
+    "why": "Bättre för att samma ingrediens inte behöver frågas om igen, så listan blir klar snabbare och AI-kostnaden blir lägre."
+  },
+  "#42": {
+    "title": "Versionsnummer och \"Nytt i appen\"",
+    "why": "Bättre för att du ser direkt vad som har ändrats sedan sist och vilken version du kör när du rapporterar ett fel."
+  },
+  "#40": {
+    "title": "Butikernas varor sparas och delas i hushållet",
+    "why": "Bättre för att priser och varor visas direkt i stället för att sökas fram varje gång, och alla i hushållet får nytta av samma sökningar."
+  },
+  "#39": {
+    "title": "Inköpslistan fylls i från veckans måltider",
+    "why": "Bättre för att du slipper skriva av recepten. Du kan välja bort enskilda måltider, till exempel en rest eller en middag hos någon annan."
+  },
+  "#38": {
+    "title": "Bilderna på rätterna visas även när bildsöket strular",
+    "why": "Bättre för att biblioteket inte fylls med tomma rutor när Bing inte svarar."
+  },
+  "#23": {
+    "title": "Mängd och enhet när du lägger till en vara",
+    "why": "Bättre för att du kan skriva \"2 kg potatis\" direkt, och samma vara läggs ihop i stället för att hamna på två rader."
+  },
+  "#37": {
+    "title": "Smartare \"Har du redan hemma?\" och produktval",
+    "why": "Bättre för att appen bara frågar om skafferivaror du troligen har, aldrig om sådant du själv har lagt till, och ett val i en butik följer med till de andra."
+  },
+  "#36": {
+    "title": "Enkla varunamn i inköpslistan",
+    "why": "Bättre för att butikerna hittar rätt vara när det står \"koriander\" i stället för \"färsk hackad koriander\", medan receptets detaljer finns kvar under namnet."
+  },
+  "#30": {
+    "title": "Varje rätt får en bild automatiskt",
+    "why": "Bättre för att det går fortare att hitta rätt maträtt när du bläddrar i biblioteket."
+  },
+  "#35": {
+    "title": "Willys som tredje butik",
+    "why": "Bättre för att du kan jämföra en butik till och handla där veckans korg blir billigast."
+  },
+  "#31": {
+    "title": "Undersidor i stället för popup-fönster",
+    "why": "Bättre för att du inte tappar bort var du var, och tillbaka-knappen fungerar som du väntar dig."
+  },
+  "#34": {
+    "title": "Jämför ICA och Mathem direkt i inköpslistan",
+    "why": "Bättre för att du ser vilken butik som är billigast utan att öppna några popup-fönster."
+  },
+  "#33": {
+    "title": "ICA-priser hämtas i bakgrunden",
+    "why": "Bättre för att du kan fortsätta planera medan priserna kommer in, och ICA spärrar inte appen lika lätt."
+  },
+  "#29": {
+    "title": "Skicka inköpslistan till ICA",
+    "why": "Bättre för att du kan fylla ICA-korgen eller ICA-listan direkt, sorterad efter butikens kategorier, i stället för att skriva in allt igen."
+  },
+  "#28": {
+    "title": "Produktväljaren följer med när du scrollar",
+    "why": "Bättre för att du inte behöver scrolla tillbaka för att se vilken vara du håller på att välja."
+  },
+  "#26": {
+    "title": "Mjuka animationer i inköpslistan",
+    "why": "Bättre för att sidan inte hoppar när en rad försvinner, så du tappar inte bort var du var."
+  },
+  "#25": {
+    "title": "Mathem-förslag, förråd och ångra i inköpslistan",
+    "why": "Bättre för att du ser vad varorna kostar, slipper köpa sådant du redan har hemma och kan ångra ett felklick."
+  },
+  "b197167": {
+    "title": "Rutor stängs mjukt",
+    "why": "Bättre för att det syns vad som hände när du trycker Spara, Klar eller Avbryt."
+  },
+  "8d1c926": {
+    "title": "Nytt utseende i resten av appen",
+    "why": "Bättre för att knapparna är större att träffa med tummen och sidbyten visar vart du är på väg."
+  },
+  "bd9ba49": {
+    "title": "Nytt modernt utseende",
+    "why": "Bättre för att menyn alltid finns nära tummen på mobilen och rutor öppnas nerifrån där de är lätta att nå."
+  },
+  "0b57f12": {
+    "title": "Buggrapporter når fram igen",
+    "why": "Bättre för att rapporter och förslag faktiskt hamnar hos utvecklaren, utan att någon nyckel ligger öppet i appen."
+  },
+  "cd480e8": {
+    "title": "Hämta recept från nästan alla sajter",
+    "why": "Bättre för att du kan spara recept från fler ställen. Appen lär sig dessutom hur en ny sajt är uppbyggd så att nästa recept därifrån går fortare."
+  },
+  "6a0184f": {
+    "title": "Egen tjänst för att hämta recept",
+    "why": "Bättre för att receptimporten inte längre hänger på en gratistjänst som kan försvinna eller bli långsam."
+  },
+  "fb72b0a": {
+    "title": "Decimaler i mängder",
+    "why": "Bättre för att \"0,5 dl\" och liknande går att skriva utan att siffrorna hoppar."
+  },
+  "28d8f74": {
+    "title": "Receptimporten fungerar igen",
+    "why": "Bättre för att recept går att hämta efter att proxytjänsten började kräva en nyckel."
+  },
+  "008bf6c": {
+    "title": "Länk från veckoplanen till receptet",
+    "why": "Bättre för att du kommer till receptet med ett tryck när det är dags att laga mat."
+  },
+  "aa18c91": {
+    "title": "Rapportera buggar och ge förslag i appen",
+    "why": "Bättre för att du kan säga till direkt när något krånglar. Sidan, enheten och senaste felen följer med, så det går fortare att rätta."
+  },
+  "37c39e3": {
+    "title": "Längre eller kortare veckor sparas rätt",
+    "why": "Bättre för att en planering som sträcker sig över fler dagar än vanligt finns kvar när du laddar om."
+  },
+  "504bf73": {
+    "title": "Bättre svenska när AI:n delar upp stegen",
+    "why": "Bättre för att stegen blir korrekta och lätta att följa."
+  },
+  "8e3caeb": {
+    "title": "Stegen översätts och rättas",
+    "why": "Bättre för att engelska recept blir svenska och stavfel försvinner."
+  },
+  "a9fd459": {
+    "title": "AI-förslagen sparas per recept",
+    "why": "Bättre för att du inte behöver vänta (eller betala) igen när du öppnar samma recept."
+  },
+  "bce61bf": {
+    "title": "AI delar upp stegen och föreslår förbättringar",
+    "why": "Bättre för att långa stycken blir korta steg du kan följa medan du lagar mat."
+  },
+  "0abb622": {
+    "title": "Kombinerade rätter hålls ihop i matlagningsvyn",
+    "why": "Bättre för att du ser allt som hör till samma måltid på ett ställe."
+  },
+  "e9fcd0e": {
+    "title": "Kalibrera priser med kvitton",
+    "why": "Bättre för att kostnaden per vecka stämmer med vad ni faktiskt betalar."
+  },
+  "de52b7d": {
+    "title": "AI städar inköpslistan",
+    "why": "Bättre för att dubbletter slås ihop och varorna sorteras efter kategori."
+  },
+  "f4608f6": {
+    "title": "Se vilka recept en vara kommer från",
+    "why": "Bättre för att du vet varför den står på listan och kan stryka den om rätten ändras."
+  },
+  "094d162": {
+    "title": "Tillbehör visas direkt under måltiden",
+    "why": "Bättre för att du ser hela måltiden utan att fälla ut den, och knapparna är större att träffa på mobilen."
+  },
+  "305f714": {
+    "title": "Ändra portioner för alla ingredienser på en gång",
+    "why": "Bättre för att receptet räknas om rätt när ni är fler eller färre."
+  },
+  "5e014b3": {
+    "title": "Receptvyn scrollar rätt på mobilen",
+    "why": "Bättre för att inget hamnar under telefonens kant."
+  },
+  "2e8fd16": {
+    "title": "Tillbehör öppnas med sitt eget namn",
+    "why": "Bättre för att receptet för till exempel en taboulé inte får måltidens namn när du skapar det."
+  },
+  "c092807": {
+    "title": "Färre men tydligare rätt-typer",
+    "why": "Bättre för att det går fortare att välja typ, och \"Köttbit\" finns nu med."
+  },
+  "61f6667": {
+    "title": "Fler rätt-typer att välja bland",
+    "why": "Bättre för att rätterna sorteras mer exakt, utan att listan tar mer plats."
+  }
+}
