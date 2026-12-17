@@ -62,7 +62,6 @@ jobs:
       - run: npm run build
         if: steps.freshness.outputs.current == 'true'
         env:
-          VITE_GITHUB_TOKEN: ${{ secrets.VITE_GITHUB_TOKEN }}
           VITE_APP_PIN: ${{ secrets.VITE_APP_PIN }}
 
       - uses: actions/configure-pages@v6.0.0

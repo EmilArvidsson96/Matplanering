@@ -1,19 +1,13 @@
-/** GitHub data API — calls GitHub directly using the baked-in token. */
+/** GitHub data API — goes through a Cloudflare Worker (cloudflare/github-proxy/),
+ *  which holds the GitHub token as a secret and proxies GET/PUT to the Contents
+ *  API on the private matplanering-data repo. No token ships to the client. */
 
-const TOKEN      = import.meta.env.VITE_GITHUB_TOKEN as string
-const REPO_OWNER = 'EmilArvidsson96'
-const REPO_NAME  = 'matplanering-data'
+const PROXY_ENDPOINT = 'https://matplanering-github.emil-arvidsson.workers.dev'
 
 async function call(method: string, path: string, body?: unknown) {
-  const url = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${path}`
-  return fetch(url, {
+  return fetch(`${PROXY_ENDPOINT}/contents/${path}`, {
     method,
-    headers: {
-      Authorization: `token ${TOKEN}`,
-      Accept: 'application/vnd.github.v3+json',
-      'Content-Type': 'application/json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   })
 }
