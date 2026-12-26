@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Importera recept</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font-family:inherit}
+button{cursor:pointer}
+input::placeholder,textarea::placeholder{color:#8A8E94}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1100px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased">
+  <header style="padding: 16px 16px 12px; display: flex; align-items: center; gap: 12px">
+    <a href="Bibliotek.dc.html" aria-label="Tillbaka" style="width: 40px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #FFFFFF; border: 1px solid #E2E0D8; display: flex; align-items: center; justify-content: center"><dc-import name="Icon" icon="arrow-left" size="20" hint-size="20px,20px"></dc-import></a>
+    <h2 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.02em">Importera recept</h2>
+  </header>
+  <main style="flex: 1; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px">
+    <sc-if value="{{start}}" hint-placeholder-val="{{false}}">
+      <button onClick="{{read}}" style="width: 100%; border-radius: 24px; border: 1.5px dashed #8A8E94; background: transparent; color: #15171A; padding: 32px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="color: #5C6066"><dc-import name="Icon" icon="upload" size="24" hint-size="24px,24px"></dc-import></span><span style="font-size: 15px; font-weight: 600">Välj fil</span><span style="font-size: 13px; color: #5C6066">JSON med ett eller flera recept</span></button>
+      <div>
+        <label for="t" style="display: block; font-size: 13px; font-weight: 600; color: #5C6066; margin-bottom: 6px">Eller klistra in</label>
+        <textarea id="t" rows="7" placeholder="Klistra in svaret från Claude. Text runt om gör inget." style="width: 100%; box-sizing: border-box; border: 0; border-radius: 24px; background: #FFFFFF; padding: 12px 16px; font-size: 16px"></textarea>
+        <button onClick="{{read}}" style="margin-top: 8px; height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: #DDF3E4; color: #0F4A2E; font-weight: 600; font-size: 14px">Läs in</button>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #5C6066">Inget ändras förrän du har sett vad som läses in.</p>
+    </sc-if>
+    <sc-if value="{{review}}" hint-placeholder-val="{{true}}">
+      <h3 style="margin: 0 4px; font-family: Manrope, Inter, sans-serif; font-size: 15px; font-weight: 700">Finns redan (2)</h3>
+      <div style="padding: 0 4px">
+        <p style="margin: 0 0 6px; font-size: 13px; color: #5C6066">Välj för alla</p>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{all}}" as="o" hint-placeholder-count="4"><button aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 40px; border-radius: 999px; font-size: 14px; border: 1px solid {{o.border}}; background: {{o.bg}}; color: {{o.fg}}; font-weight: {{o.w}}">{{o.label}}</button></sc-for></div>
+      </div>
+      <sc-for list="{{cards}}" as="c" hint-placeholder-count="2">
+        <div style="background: #FFFFFF; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div>
+            <h4 style="margin: 0; font-size: 15px; font-weight: 600">{{c.name}}</h4>
+            <p style="margin: 0; font-size: 13px; color: #5C6066">{{c.reason}}</p>
+            <p style="margin: 4px 0 0; font-size: 14px; color: #3D4046">{{c.comment}}</p>
+          </div>
+          <div role="radiogroup" aria-label="Vad ska hända med receptet?" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{c.options}}" as="o" hint-placeholder-count="4"><button role="radio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="height: 40px; border-radius: 999px; font-size: 14px; border: 1px solid {{o.border}}; background: {{o.bg}}; color: {{o.fg}}; font-weight: {{o.w}}">{{o.label}}</button></sc-for></div>
+          <sc-if value="{{c.hasInfo}}" hint-placeholder-val="{{false}}">
+            <div style="font-size: 13px">
+              <p style="margin: 0 0 6px; color: #5C6066">{{c.info}}</p>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{c.changes}}" as="x" hint-placeholder-count="3"><span style="padding: 2px 8px; border-radius: 999px; background: {{x.bg}}; color: {{x.fg}}">{{x.label}}</span></sc-for></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{c.variant}}" hint-placeholder-val="{{false}}">
+            <label style="display: block; font-size: 13px; font-weight: 600; color: #5C6066">Variantens namn<input value="{{c.variantName}}" style="margin-top: 6px; width: 100%; box-sizing: border-box; height: 48px; border-radius: 16px; border: 1px solid #E2E0D8; background: #F5F4EF; padding: 0 16px; font-size: 16px; color: #15171A"></label>
+          </sc-if>
+        </div>
+      </sc-for>
+      <h3 style="margin: 8px 4px 0; font-family: Manrope, Inter, sans-serif; font-size: 15px; font-weight: 700">Nya (1)</h3>
+      <button role="checkbox" aria-checked="{{fresh}}" onClick="{{toggleFresh}}" style="background: #FFFFFF; border-radius: 24px; overflow: hidden; border: 0; color: #15171A; padding: 12px 16px; display: flex; align-items: flex-start; gap: 12px; text-align: left">
+        <span style="width: 20px; height: 20px; margin-top: 2px; box-sizing: border-box; border-radius: 6px; flex-shrink: 0; border: {{freshRing}}; background: {{freshBg}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><dc-import name="Icon" icon="check" size="14" sw="3" hint-size="14px,14px"></dc-import></span>
+        <span><span style="display: block; font-size: 15px; font-weight: 600">Linsgryta med kokos</span><span style="display: block; font-size: 13px; color: #5C6066">9 ingredienser · 5 steg</span><span style="display: block; margin-top: 4px; font-size: 14px; color: #3D4046">”Nytt vegetariskt förslag.”</span></span>
+      </button>
+      <p style="margin: 0 4px; font-size: 13px; color: #5C6066">3 recept är likadana som i biblioteket och hoppas över.</p>
+    </sc-if>
+  </main>
+  <footer style="position: sticky; bottom: 0; background: #F5F4EF; border-top: 1px solid #EEEDE7; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 8px">
+    <sc-if value="{{review}}" hint-placeholder-val="{{true}}">
+      <div style="display: flex; gap: 10px">
+        <button onClick="{{restart}}" style="flex: 1; height: 48px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E2E0D8; font-weight: 600; font-size: 15px; color: #15171A; display: flex; align-items: center; justify-content: center; gap: 8px">Börja om</button>
+        <a href="{{goto}}" style="flex: 2; border-radius: 999px; background: #1F6B45; border: 0; color: #FFFFFF; font-weight: 600; font-size: 15px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; opacity: {{ready}}">{{cta}}</a>
+      </div>
+    </sc-if>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1100}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { read: true, pick: { a: 'replace' }, fresh: true }; }
+  renderVals() {
+    const { read, pick, fresh } = this.state;
+    const O = [['replace', 'Skriv över'], ['merge', 'Slå ihop'], ['variant', 'Ny variant'], ['skip', 'Hoppa över']];
+    const opt = (on, label, fn) => ({ label, on, bg: on ? '#15171A' : '#FFFFFF', fg: on ? '#FFFFFF' : '#15171A', border: on ? '#15171A' : '#E2E0D8', w: on ? 600 : 400, pick: fn });
+    const tag = (label, loses) => ({ label, bg: loses ? '#FEF3C7' : '#F5F4EF', fg: loses ? '#78350F' : '#3D4046' });
+    const R = [
+      { id: 'a', name: 'Butter chicken', reason: 'Samma recept (ID) som i biblioteket', comment: '”La till garam masala och delade upp stegen.”', replace: [tag('Ingredienser: 8 → 11'), tag('Steg: 5 → 7'), tag('Taggar'), tag('Anteckningar tas bort', true)], merge: [tag('Taggar')] },
+      { id: 'b', name: 'Carbonara', reason: 'Samma namn som ett recept i biblioteket', comment: '”Klassisk version utan grädde.”', replace: [tag('Ingredienser: 6 → 5', true), tag('Steg: 4, ändrade')], merge: [tag('Säsong')] }
+    ];
+    const cards = R.map(r => { const c = pick[r.id]; return { ...r,
+      options: O.map(([id, l]) => opt(c === id, l, () => this.setState({ pick: { ...pick, [r.id]: id } }))),
+      info: c === 'replace' ? 'Den nya versionen ersätter din.' : c === 'merge' ? 'Ditt behålls. Bara det som saknas fylls på.' : '',
+      hasInfo: c === "replace" || c === "merge", changes: c === 'replace' ? r.replace : c === 'merge' ? r.merge : [], variant: c === 'variant', variantName: r.name + ' (variant)' }; });
+    const left = R.filter(r => !pick[r.id]).length;
+    const n = R.filter(r => pick[r.id] && pick[r.id] !== 'skip').length + (fresh ? 1 : 0);
+    const ok = !left && n > 0;
+    return {
+      start: !read, review: read, cards,
+      all: O.map(([id, l]) => opt(R.every(r => pick[r.id] === id), l, () => this.setState({ pick: { a: id, b: id } }))),
+      fresh, freshRing: fresh ? '0' : '2px solid #8A8E94', freshBg: fresh ? '#1F6B45' : 'transparent', toggleFresh: () => this.setState({ fresh: !fresh }),
+      read: () => this.setState({ read: true }), restart: () => this.setState({ read: false, pick: {} }),
+      cta: left ? left + ' kvar att välja' : n ? 'Importera ' + n + ' recept' : 'Inget att importera',
+      ready: ok ? 1 : 0.4, goto: ok ? 'Bibliotek.dc.html' : '#'
+    };
+  }
+}
+</script>
+</body>
+</html>

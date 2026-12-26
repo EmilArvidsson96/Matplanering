@@ -38,7 +38,10 @@ button,select{font-family:inherit;cursor:pointer}
             <button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: {{c.fg}}; font-weight: {{c.w}}">{{c.label}}</button>
           </sc-for>
         </div>
-        <div style="font-size: 13px; color: #5C6066; padding: 0 4px">{{countLabel}}</div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 4px">
+      <div style="font-size: 13px; color: #5C6066">{{countLabel}}</div>
+      <div style="display: flex"><a href="ImporteraRecept.dc.html" style="height: 40px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #5C6066; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" icon="upload" size="16" hint-size="16px,16px"></dc-import>Importera</a><a href="ExporteraRecept.dc.html" style="height: 40px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #5C6066; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" icon="download" size="16" hint-size="16px,16px"></dc-import>Exportera</a></div>
+    </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px">
           <sc-for list="{{dishes}}" as="d" hint-placeholder-count="12">
             <a class="card" href="DRattEditor.dc.html" style="background: #FFFFFF; border-radius: 24px; overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .2s">
@@ -55,7 +58,6 @@ button,select{font-family:inherit;cursor:pointer}
             </a>
           </sc-for>
         </div>
-        <div style="display: flex; justify-content: center; padding-top: 8px"><button style="height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: transparent; font-size: 13px; font-weight: 500; color: #5C6066; display: inline-flex; align-items: center; gap: 6px"><dc-import name="Icon" icon="download" size="14" hint-size="14px,14px"></dc-import>Exportera bibliotek</button></div>
       </div>
     </main>
   </div>

@@ -28,6 +28,8 @@ bygg sedan i `src/`.
 | `ReceptAI` (modal) | Förbättringsförslag | `recipe/RecipeAiTools.tsx` |
 | `Bibliotek` | `/bibliotek` | `library/LibraryPage.tsx` |
 | `Filter` (modal) | Filter i biblioteket | `library/LibraryPage.tsx` |
+| `ExporteraRecept` | Exportera recept – alla, ofärdiga eller valda; från biblioteket eller menyn ⋯ i ett recept | `library/RecipeExportPage.tsx`, `utils/recipeTransfer.ts` |
+| `ImporteraRecept` | Importera recept – fil eller inklistrat, med val per recept som redan finns | `library/RecipeImportPage.tsx` |
 | `RattEditor` (modal) | Redigera rätt | `library/DishEditor.tsx` |
 | `Inkop` | `/inkop` | `shopping/ShoppingPage.tsx` m.fl. |
 | `Forrad` | `/forrad` | `shopping/StockPage.tsx` |
@@ -57,8 +59,9 @@ bygg sedan i `src/`.
 | `DNyttIAppen` | "Nytt i appen" som undersida i innehållsytan (`whatsnew/ChangelogPage.tsx`) |
 | `SideNav` (komponent) | Vänstermenyn i `layout/AppShell.tsx`, med "Nytt i appen"-kort och versionsrad |
 
-Filter-, Tilldela-, AI- och Feedback-dialogerna finns bara i mobilversion;
-på desktop har de samma innehåll men visas centrerade.
+Filter-, Tilldela-, AI- och Feedback-dialogerna samt Exportera och Importera
+recept finns bara i mobilversion; på desktop har de samma innehåll men visas
+centrerade.
 
 ### Nytt i appen
 

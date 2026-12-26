@@ -30,7 +30,7 @@ const UNICODE_FRACTIONS: Record<string, string> = {
   '⅓': '0.333', '⅔': '0.667', '⅛': '0.125', '⅜': '0.375',
 }
 
-function normalizeAmount(s: string): number {
+export function normalizeAmount(s: string): number {
   let t = s.trim()
   for (const [ch, val] of Object.entries(UNICODE_FRACTIONS)) t = t.replace(ch, val)
   t = t.replace(',', '.')
@@ -73,7 +73,7 @@ const UNIT_PATTERN = new RegExp(
 
 // ── Ingredient string parser ──────────────────────────────────────────────────
 
-function parseIngredientString(raw: string): { amount: number; unit: string; name: string } {
+export function parseIngredientString(raw: string): { amount: number; unit: string; name: string } {
   let s = raw.trim()
 
   // Replace unicode fractions inline

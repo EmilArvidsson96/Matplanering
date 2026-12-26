@@ -6,9 +6,11 @@ import { useGameStore } from '../../store/gameStore'
 import { dishPopularity, dishLastCooked } from '../../utils/weekUtils'
 import { computeCompleteness } from '../../utils/recipeCompleteness'
 import DishEditor from './DishEditor'
+import RecipeExportPage from './RecipeExportPage'
+import RecipeImportPage from './RecipeImportPage'
 import { searchHit } from '../../utils/recipeParts'
 import DishImage from '../common/DishImage'
-import { Search, Plus, SlidersHorizontal, ArrowUpDown, Download, Link2 } from 'lucide-react'
+import { Search, Plus, SlidersHorizontal, ArrowUpDown, Download, Upload, Link2 } from 'lucide-react'
 import type { Dish, Protein, Carb, Cuisine, DishType, Tag, SortOrder } from '../../types'
 
 const PROTEIN_LABELS: Record<Protein, string> = {
@@ -48,6 +50,7 @@ export default function LibraryPage() {
   const [sort, setSort]       = useState<SortOrder>('alfabetisk')
   const [editing, setEditing] = useState<Dish | 'new' | null>(null)
   const [showFilters, setShowFilters] = useState(false)
+  const [transfer, setTransfer] = useState<'export' | 'import' | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const gameMode = useGameStore(s => s.data.gameMode)
 
@@ -91,13 +94,6 @@ export default function LibraryPage() {
 
   function toggle<T>(set: Set<T>, v: T): Set<T> {
     const n = new Set(set); n.has(v) ? n.delete(v) : n.add(v); return n
-  }
-
-  function exportLibrary() {
-    const data = JSON.stringify({ dishes }, null, 2)
-    const url  = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-    const a    = Object.assign(document.createElement('a'), { href: url, download: 'library.json' })
-    a.click(); URL.revokeObjectURL(url)
   }
 
   const activeFilters = proteins.size + carbs.size + cuisines.size + types.size + tags.size
@@ -175,10 +171,20 @@ export default function LibraryPage() {
         </section>
       )}
 
-      {/* Count */}
-      <p className="text-[13px] text-ink-muted px-1">
-        {filtered.length === dishes.length ? `${dishes.length} ${dishes.length === 1 ? 'rätt' : 'rätter'}` : `${filtered.length} av ${dishes.length} rätter`}
-      </p>
+      {/* Count + recipes in and out */}
+      <div className="flex items-center justify-between gap-2 pl-1">
+        <p className="text-[13px] text-ink-muted">
+          {filtered.length === dishes.length ? `${dishes.length} ${dishes.length === 1 ? 'rätt' : 'rätter'}` : `${filtered.length} av ${dishes.length} rätter`}
+        </p>
+        <div className="flex">
+          <button onClick={() => setTransfer('import')} className="h-10 px-3 rounded-full text-[13px] font-medium text-ink-muted hover:text-ink hover:bg-white flex items-center gap-1.5">
+            <Upload className="w-4 h-4" /> Importera
+          </button>
+          <button onClick={() => setTransfer('export')} disabled={dishes.length === 0} className="h-10 px-3 rounded-full text-[13px] font-medium text-ink-muted hover:text-ink hover:bg-white flex items-center gap-1.5 disabled:opacity-40">
+            <Download className="w-4 h-4" /> Exportera
+          </button>
+        </div>
+      </div>
 
       {/* Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -203,15 +209,8 @@ export default function LibraryPage() {
         )}
       </div>
 
-      <div className="flex justify-center pt-2">
-        <button
-          onClick={exportLibrary}
-          className="h-10 px-4 rounded-full text-[13px] font-medium text-ink-muted hover:text-ink hover:bg-white flex items-center gap-1.5"
-          title="Exportera bibliotek som JSON"
-        >
-          <Download className="w-4 h-4" /> Exportera bibliotek
-        </button>
-      </div>
+      {transfer === 'export' && <RecipeExportPage dishes={dishes} shown={filtered} onClose={() => setTransfer(null)} />}
+      {transfer === 'import' && <RecipeImportPage onClose={() => setTransfer(null)} />}
 
       {editing && (
         <DishEditor

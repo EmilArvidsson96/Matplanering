@@ -15,6 +15,8 @@
     "Recept.dc.html":            {"x": 0,    "y": 2300, "w": 390, "h": 844,  "title": "Recept · lista", "is_interactive": true},
     "ReceptDetalj.dc.html":      {"x": 470,  "y": 2300, "w": 390, "h": 1240, "title": "Recept · detalj", "is_interactive": true},
     "BytUt.dc.html":             {"x": 2820, "y": 2300, "w": 390, "h": 844, "title": "Recept · Byt ut delmoment", "is_interactive": true},
+    "ExporteraRecept.dc.html":   {"x": 3290, "y": 2300, "w": 390, "h": 844, "title": "Bibliotek · Exportera recept", "is_interactive": true},
+    "ImporteraRecept.dc.html":   {"x": 3760, "y": 2300, "w": 390, "h": 1100, "title": "Bibliotek · Importera recept", "is_interactive": true},
     "ReceptAI.dc.html":          {"x": 940,  "y": 2300, "w": 390, "h": 844,  "title": "Modal · AI-förslag", "is_interactive": true},
     "Bibliotek.dc.html":         {"x": 1410, "y": 2300, "w": 390, "h": 1400, "title": "Bibliotek", "is_interactive": true},
     "Filter.dc.html":            {"x": 1880, "y": 2300, "w": 390, "h": 844,  "title": "Modal · Filter", "is_interactive": true},
@@ -48,7 +50,7 @@
   },
   "order": [
     "Main.dc.html", "PlaneraPortioner.dc.html", "PlaneraBrainstorm.dc.html", "PlaneraSchema.dc.html", "ValjRatt.dc.html", "Tilldela.dc.html",
-    "Recept.dc.html", "ReceptDetalj.dc.html", "BytUt.dc.html", "ReceptAI.dc.html", "Bibliotek.dc.html", "Filter.dc.html", "RattEditor.dc.html",
+    "Recept.dc.html", "ReceptDetalj.dc.html", "BytUt.dc.html", "ReceptAI.dc.html", "Bibliotek.dc.html", "Filter.dc.html", "RattEditor.dc.html", "ExporteraRecept.dc.html", "ImporteraRecept.dc.html",
     "Inkop.dc.html", "Forrad.dc.html",
     "Mer.dc.html", "Spel.dc.html", "Installningar.dc.html", "Login.dc.html", "Feedback.dc.html", "NyttIAppen.dc.html",
     "TabBar.dc.html", "Icon.dc.html",
@@ -57,7 +59,7 @@
   ],
   "notes": {
     "t-vecka":   {"x": 0, "y": -300, "text": "Vecka & planering", "kind": "title1", "maxW": 2740},
-    "t-recept":  {"x": 0, "y": 2000, "text": "Recept & bibliotek", "kind": "title1", "maxW": 3210},
+    "t-recept":  {"x": 0, "y": 2000, "text": "Recept & bibliotek", "kind": "title1", "maxW": 4150},
     "t-inkop":   {"x": 0, "y": 4000, "text": "Inköp & förråd", "kind": "title1", "maxW": 2740},
     "t-mer":     {"x": 0, "y": 6200, "text": "Mer, spel & inställningar", "kind": "title1", "maxW": 2740},
     "t-komp":    {"x": 0, "y": 8800, "text": "Delade komponenter", "kind": "title1", "maxW": 2740},
