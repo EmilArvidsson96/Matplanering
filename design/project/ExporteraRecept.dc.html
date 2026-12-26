@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Exportera recept</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font-family:inherit}
+button{cursor:pointer}
+input::placeholder,textarea::placeholder{color:#8A8E94}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 844px; background: #F5F4EF; color: #15171A; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased">
+  <header style="padding: 16px 16px 12px; display: flex; align-items: center; gap: 12px">
+    <a href="Bibliotek.dc.html" aria-label="Tillbaka" style="width: 40px; height: 40px; box-sizing: border-box; border-radius: 999px; background: #FFFFFF; border: 1px solid #E2E0D8; display: flex; align-items: center; justify-content: center"><dc-import name="Icon" icon="arrow-left" size="20" hint-size="20px,20px"></dc-import></a>
+    <h2 style="margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -0.02em">Exportera recept</h2>
+  </header>
+  <main style="flex: 1; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px">
+    <div role="radiogroup" aria-label="Vilka recept" style="background: #FFFFFF; border-radius: 24px; overflow: hidden">
+      <sc-for list="{{scopes}}" as="s" hint-placeholder-count="3">
+        <button role="radio" aria-checked="{{s.on}}" onClick="{{s.pick}}" style="width: 100%; min-height: 60px; padding: 8px 16px; border: 0; border-top: {{s.border}}; background: transparent; color: #15171A; display: flex; align-items: center; gap: 12px; text-align: left">
+          <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 999px; flex-shrink: 0; border: {{s.ring}}"></span>
+          <span><span style="display: block; font-size: 15px; font-weight: 600">{{s.label}}</span><span style="display: block; font-size: 13px; color: #5C6066">{{s.info}}</span></span>
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{picking}}" hint-placeholder-val="{{false}}">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <label style="position: relative; display: block"><span style="position: absolute; left: 16px; top: 15px; color: #5C6066"><dc-import name="Icon" icon="search" size="18" hint-size="18px,18px"></dc-import></span><input aria-label="Sök recept" placeholder="Sök recept…" style="width: 100%; box-sizing: border-box; height: 48px; border-radius: 999px; border: 1px solid #E2E0D8; background: #FFFFFF; padding: 0 16px 0 44px; font-size: 16px"></label>
+        <div style="background: #FFFFFF; border-radius: 24px; overflow: hidden">
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+            <button role="checkbox" aria-checked="{{r.on}}" onClick="{{r.pick}}" style="width: 100%; min-height: 48px; padding: 8px 16px; border: 0; border-top: {{r.border}}; background: transparent; color: #15171A; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px">
+              <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 6px; flex-shrink: 0; border: {{r.ring}}; background: {{r.bg}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><sc-if value="{{r.on}}" hint-placeholder-val="{{false}}"><dc-import name="Icon" icon="check" size="14" sw="3" hint-size="14px,14px"></dc-import></sc-if></span>
+              <span style="flex: 1">{{r.name}}</span><span style="font-size: 12px; color: #5C6066">{{r.note}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+    <div style="border-radius: 24px; background: #DDF3E4; color: #0F4A2E; padding: 16px; font-size: 14px; line-height: 1.6">
+      <p style="margin: 0; font-weight: 600">Förbättra recepten med Claude</p>
+      <p style="margin: 4px 0 0">Ge Claude filen eller klistra in det du kopierat, och berätta vad du vill ha hjälp med. Reglerna för formatet och vad varje recept saknar står med. Läs sedan in svaret under Bibliotek, Importera.</p>
+    </div>
+  </main>
+  <footer style="position: sticky; bottom: 0; background: #F5F4EF; border-top: 1px solid #EEEDE7; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 8px">
+    <sc-if value="{{hasDone}}" hint-placeholder-val="{{false}}"><p role="status" style="margin: 0; font-size: 14px; text-align: center; color: #16503A">{{done}}</p></sc-if>
+    <div style="display: flex; gap: 10px">
+      <button onClick="{{copy}}" style="flex: 1; height: 48px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E2E0D8; font-weight: 600; font-size: 15px; color: #15171A; display: flex; align-items: center; justify-content: center; gap: 8px"><dc-import name="Icon" icon="clipboard" size="16" hint-size="16px,16px"></dc-import>Kopiera</button>
+      <button onClick="{{save}}" style="flex: 1; border-radius: 999px; background: #1F6B45; border: 0; color: #FFFFFF; font-weight: 600; font-size: 15px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px"><dc-import name="Icon" icon="download" size="16" hint-size="16px,16px"></dc-import>Ladda ner</button>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { scope: 'all', picked: {}, done: '' }; }
+  renderVals() {
+    const { scope, picked, done } = this.state;
+    const n = Object.values(picked).filter(Boolean).length;
+    const S = [['all', 'Alla recept', '164 recept'], ['unfinished', 'Ofärdiga recept', '61 recept utan ingredienser eller steg'], ['pick', 'Välj själv', n ? n + (n === 1 ? ' valt' : ' valda') : 'Ett eller flera recept']];
+    const names = [['Biff Rydberg', 1], ['Boeuf Bourguignon', 0], ['Butter chicken', 0], ['Carbonara', 0], ['Falafel med hummus och ris', 1], ['Glasnudelsallad med räkor', 1]];
+    const count = scope === 'all' ? 164 : scope === 'unfinished' ? 61 : n;
+    return {
+      picking: scope === "pick", done, hasDone: !!done,
+      scopes: S.map(([id, label, info], i) => ({ label, info, on: scope === id, ring: scope === id ? '6px solid #1F6B45' : '2px solid #8A8E94', border: i ? '1px solid #EEEDE7' : '0', pick: () => this.setState({ scope: id, done: '' }) })),
+      rows: names.map(([name, open], i) => { const on = !!picked[name]; return { name, note: open ? 'ofärdigt' : '', on, ring: on ? '0' : '2px solid #8A8E94', bg: on ? '#1F6B45' : 'transparent', border: i ? '1px solid #EEEDE7' : '0', pick: () => this.setState({ picked: { ...picked, [name]: !on }, done: '' }) }; }),
+      copy: () => count && this.setState({ done: count + ' recept ' + (count === 1 ? 'kopierat' : 'kopierade') + '. Klistra in i Claude.' }),
+      save: () => count && this.setState({ done: count + ' recept ' + (count === 1 ? 'sparat' : 'sparade') + ' som recept-2026-11-21.json.' })
+    };
+  }
+}
+</script>
+</body>
+</html>

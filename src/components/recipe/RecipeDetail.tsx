@@ -9,6 +9,8 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useIsDesktop, useMinWidth } from '../../hooks/useDevice'
 import { FeedbackButton } from '../feedback/FeedbackWidget'
 import RecipeAiTools from './RecipeAiTools'
+import RecipeExportPage from '../library/RecipeExportPage'
+import RecipeImportPage from '../library/RecipeImportPage'
 import { PartsTool, SwapPart } from './RecipeParts'
 import { groupByPart, looksComposite, partKey } from '../../utils/recipeParts'
 import DishImage from '../common/DishImage'
@@ -399,6 +401,8 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
   const [editMode, setEditMode] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  /** The whole recipe out as JSON, or recipes in. */
+  const [transfer, setTransfer] = useState<'export' | 'import' | null>(null)
   /** Open part tools: split with AI, or swap one part. */
   const [partTool, setPartTool] = useState<{ kind: 'split' } | { kind: 'swap'; part: string } | null>(null)
   const [activeTab, setActiveTab] = useState<Tab>('instruktioner')
@@ -521,7 +525,7 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
           <Pencil className="w-[18px] h-[18px]" />
         </button>
 
-        {/* Export / import of the steps: rarely used, so in a menu (keeps the row within a phone's width) */}
+        {/* Export / import of the recipe or just its steps: rarely used, so in a menu (keeps the row within a phone's width) */}
         <div className="relative">
           <button
             onClick={() => setMoreOpen(v => !v)}
@@ -537,6 +541,13 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
             <>
               <div className="fixed inset-0 z-30" onClick={() => setMoreOpen(false)} aria-hidden />
               <div role="menu" className="absolute right-0 top-11 z-40 w-60 rounded-2xl bg-white shadow-[0_8px_24px_rgba(21,23,26,0.14),0_0_0_1px_rgba(21,23,26,0.06)] p-1.5">
+                <button role="menuitem" onClick={() => { setMoreOpen(false); setTransfer('export') }} className="w-full h-11 px-3 rounded-xl flex items-center gap-2.5 text-sm text-ink hover:bg-canvas">
+                  <Download className="w-4 h-4 text-ink-muted" /> Exportera receptet
+                </button>
+                <button role="menuitem" onClick={() => { setMoreOpen(false); setTransfer('import') }} className="w-full h-11 px-3 rounded-xl flex items-center gap-2.5 text-sm text-ink hover:bg-canvas">
+                  <Upload className="w-4 h-4 text-ink-muted" /> Importera recept
+                </button>
+                <div className="h-px bg-line-soft my-1.5 mx-3" />
                 <button role="menuitem" onClick={() => { setMoreOpen(false); exportInstructions() }} className="w-full h-11 px-3 rounded-xl flex items-center gap-2.5 text-sm text-ink hover:bg-canvas">
                   <Download className="w-4 h-4 text-ink-muted" /> Exportera instruktioner
                 </button>
@@ -555,6 +566,8 @@ export default function RecipeDetail({ dish, plannedPortions, onBack }: Props) {
         <DishImage dish={dish} alt={dish.name} className="w-20 h-20 md:w-24 md:h-24 rounded-2xl object-cover shrink-0 bg-canvas" />
         <h2 className="font-display text-[26px] md:text-[30px] font-extrabold tracking-tight leading-[1.1] text-ink">{dish.name}</h2>
       </div>
+      {transfer === 'export' && <RecipeExportPage dishes={[dish]} single={dish} onClose={() => setTransfer(null)} />}
+      {transfer === 'import' && <RecipeImportPage onClose={() => setTransfer(null)} />}
       {partTool?.kind === 'split' && <PartsTool dish={dish} onClose={() => setPartTool(null)} />}
       {partTool?.kind === 'swap' && <SwapPart dish={dish} part={partTool.part} onClose={() => setPartTool(null)} />}
       {importError && (
