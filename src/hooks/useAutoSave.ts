@@ -23,6 +23,8 @@ const POLL_INTERVAL_MS = 30_000
 export function useAutoSave() {
   const [status, setStatus]       = useState<SaveStatus>('idle')
   const [saveError, setSaveError] = useState<SaveError>(null)
+  /** When the latest save was confirmed by GitHub. */
+  const [savedAt, setSavedAt]     = useState<Date | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout>>()
 
   const weekStore     = useWeekStore()
@@ -103,6 +105,7 @@ export function useAutoSave() {
       }
 
       setStatus('saved')
+      setSavedAt(new Date())
       setSaveError(null)
     } catch (e) {
       console.error('AutoSave failed', e)
@@ -183,7 +186,7 @@ export function useAutoSave() {
     return () => clearInterval(id)
   }, [])
 
-  return { status, saveError, saveNow: save }
+  return { status, savedAt, saveError, saveNow: save }
 }
 
 /** Load initial data from GitHub on app startup. */
