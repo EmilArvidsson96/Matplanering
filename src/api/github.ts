@@ -8,6 +8,8 @@ async function call(method: string, path: string, body?: unknown) {
   const url = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${path}`
   return fetch(url, {
     method,
+    // GitHub lets browsers reuse an answer for a minute; always check for a newer one.
+    cache: 'no-cache',
     headers: {
       Authorization: `token ${TOKEN}`,
       Accept: 'application/vnd.github.v3+json',

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getFile, saveFile } from '../api/github'
 import { useWeekStore } from '../store/weekStore'
+import { restoreUnsavedWeek } from '../store/weekBackup'
 import { useLibraryStore } from '../store/libraryStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useGameStore } from '../store/gameStore'
@@ -14,6 +15,9 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 export type SaveError = string | null
 
 const DEBOUNCE_MS = 5000
+// Save at least this often while changes keep coming: background jobs (dish
+// pictures) change the library every other second and would postpone it forever.
+const MAX_WAIT_MS = 15_000
 const POLL_INTERVAL_MS = 30_000
 
 export function useAutoSave() {
@@ -29,22 +33,25 @@ export function useAutoSave() {
   const aiMemoryUnsaved = useAiMemory(aiMemoryDirty)
 
   const inFlightRef = useRef(false)
+  const dirtySinceRef = useRef<number>()
 
   const save = useCallback(async () => {
     // Two overlapping saves would send the same sha and conflict. Anything
     // changed meanwhile stays dirty and is picked up by the next debounce.
     if (inFlightRef.current) return
     inFlightRef.current = true
+    dirtySinceRef.current = undefined
     setStatus('saving')
     try {
-      // Save dirty weeks
-      for (const weekId of weekStore.dirtyWeeks) {
-        const plan = weekStore.weeks[weekId]
+      // Save dirty weeks (live state, as for the library below)
+      for (const weekId of useWeekStore.getState().dirtyWeeks) {
+        const { weeks, shas } = useWeekStore.getState()
+        const plan = weeks[weekId]
         if (!plan) continue
         const path = `weeks/${weekId}.json`
-        const sha  = weekStore.shas[weekId]
+        const sha  = shas[weekId]
         const newSha = await saveFile(path, JSON.stringify(plan, null, 2), sha, `Vecka ${weekId}`)
-        weekStore.markClean(weekId, newSha)
+        useWeekStore.getState().markClean(weekId, newSha, plan)
       }
 
       // Save library if dirty. Read live state (not the render snapshot) and
@@ -104,6 +111,7 @@ export function useAutoSave() {
     } finally {
       inFlightRef.current = false
     }
+  // weekStore and libraryStore are read live, but each change must restart the debounce.
   }, [weekStore, libraryStore, settingsStore, gameStore])
 
   const isDirty =
@@ -111,9 +119,14 @@ export function useAutoSave() {
     || aiUsagePending || aiMemoryUnsaved
 
   useEffect(() => {
-    if (!isDirty) return
+    if (!isDirty) {
+      dirtySinceRef.current = undefined
+      return
+    }
+    dirtySinceRef.current ??= Date.now()
+    const left = dirtySinceRef.current + MAX_WAIT_MS - Date.now()
     clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(save, DEBOUNCE_MS)
+    timerRef.current = setTimeout(save, Math.max(0, Math.min(DEBOUNCE_MS, left)))
     return () => clearTimeout(timerRef.current)
   }, [isDirty, save])
 
@@ -217,5 +230,6 @@ export async function loadInitialData() {
   const weekFile = await getFile(`weeks/${id}.json`)
   if (weekFile) {
     weekStore.loadWeek(migrateWeek(JSON.parse(weekFile.content) as WeekPlan), weekFile.sha)
+    restoreUnsavedWeek(id, weekFile.sha)
   }
 }

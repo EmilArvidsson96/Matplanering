@@ -20,6 +20,7 @@ import { useGameTracker } from './hooks/useGameTracker'
 import { useAutoDishImages } from './hooks/useAutoDishImages'
 import { useGameStore } from './store/gameStore'
 import { startProductSync } from './store/productSync'
+import { startWeekBackup } from './store/weekBackup'
 import { startRecipeSync } from './store/recipeSync'
 
 export default function App() {
@@ -47,6 +48,9 @@ export default function App() {
   useEffect(() => {
     if (authed) startProductSync()
   }, [authed])
+
+  // Unsaved week changes survive a reload
+  useEffect(() => { startWeekBackup() }, [])
 
   // Recipe edits reach the shopping lists that use them
   useEffect(() => { startRecipeSync() }, [])

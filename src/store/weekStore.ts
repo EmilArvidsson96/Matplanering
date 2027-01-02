@@ -16,7 +16,8 @@ interface WeekStore {
 
   // Load / persist
   loadWeek: (plan: WeekPlan, sha: string | undefined) => void
-  markClean: (weekId: string, sha: string | undefined) => void
+  /** Mark saved. If `saved` is given and the week changed since, it stays dirty. */
+  markClean: (weekId: string, sha: string | undefined, saved?: WeekPlan) => void
 
   // Active week helpers (all mutations mark week as dirty)
   updateHouseholdSize: (size: number) => void
@@ -123,10 +124,10 @@ export const useWeekStore = create<WeekStore>((set, get) => {
         dirtyWeeks: new Set([...s.dirtyWeeks].filter((id) => id !== plan.id)),
       })),
 
-    markClean: (weekId, sha) =>
+    markClean: (weekId, sha, saved) =>
       set((s) => {
         const dirty = new Set(s.dirtyWeeks)
-        dirty.delete(weekId)
+        if (!saved || s.weeks[weekId] === saved) dirty.delete(weekId)
         return {
           shas: { ...s.shas, [weekId]: sha },
           dirtyWeeks: dirty,
