@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { getFile } from '../api/github'
 import { useWeekStore } from '../store/weekStore'
+import { restoreUnsavedWeek } from '../store/weekBackup'
 import { useSettingsStore } from '../store/settingsStore'
 import { createEmptyWeek, migrateWeek, type WeekWindowOpts } from '../utils/weekUtils'
 import type { WeekPlan } from '../types'
@@ -20,10 +21,13 @@ export function useWeekLoader() {
       if (file) {
         const plan = migrateWeek(JSON.parse(file.content) as WeekPlan)
         weekStore.loadWeek(plan, file.sha)
+        restoreUnsavedWeek(weekId, file.sha)
         // Recipes may have changed since the week was saved: its list follows them.
         if (isShoppable(weekId)) useWeekStore.getState().refreshShopping(weekId)
-      } else {
+      } else if (!useWeekStore.getState().dirtyWeeks.has(weekId)) {
+        // (A new week the user already started on while we looked is left alone.)
         weekStore.loadWeek(createEmptyWeek(weekId, settings.defaultHouseholdSize, opts), undefined)
+        restoreUnsavedWeek(weekId, undefined)
       }
     } catch {
       weekStore.loadWeek(createEmptyWeek(weekId, settings.defaultHouseholdSize, opts), undefined)
