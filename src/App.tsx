@@ -26,7 +26,7 @@ import { startRecipeSync } from './store/recipeSync'
 export default function App() {
   const { authed, login, logout } = usePinAuth()
   const [dataLoaded, setDataLoaded] = useState(false)
-  const { status: saveStatus, saveError, saveNow } = useAutoSave()
+  const { status: saveStatus, savedAt, saveError, saveNow } = useAutoSave()
   const loadWeek = useWeekLoader()
   const activeWeekId = useWeekStore(s => s.activeWeekId)
   const gameMode = useGameStore(s => s.data.gameMode)
@@ -69,7 +69,7 @@ export default function App() {
     <>
       <HashRouter>
         <Routes>
-          <Route element={<AppShell logout={logout} saveStatus={saveStatus} saveError={saveError} onRetrySave={saveNow} />}>
+          <Route element={<AppShell logout={logout} saveStatus={saveStatus} savedAt={savedAt} saveError={saveError} onRetrySave={saveNow} />}>
             <Route path="recept"    element={<RecipePage />} />
             <Route index element={<SummaryPage />} />
             <Route path="planera" element={<WeekPlanPage />} />

@@ -21,6 +21,7 @@ import { FeedbackButton } from '../feedback/FeedbackWidget'
 interface Props {
   logout: () => void
   saveStatus: SaveStatus
+  savedAt: Date | null
   saveError: SaveError
   onRetrySave: () => void
 }
@@ -131,7 +132,7 @@ function TabItem({ label, Icon, active, to, badge }: NavDef & { active: boolean;
   return <NavLink to={to} end={to === '/'} className={cls} aria-label={badge ? `${label}, ${badge}` : label}>{inner}</NavLink>
 }
 
-export default function AppShell({ logout, saveStatus, saveError, onRetrySave }: Props) {
+export default function AppShell({ logout, saveStatus, savedAt, saveError, onRetrySave }: Props) {
   const isDesktop = useIsDesktop()
   const [debugOpen, setDebugOpen] = useState(false)
   const { pathname } = useLocation()
@@ -175,7 +176,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           {/* In the flow (not floating), so it never covers "Nytt i appen" on a short window */}
           <div className="mt-auto pt-4 flex flex-col gap-3 px-3.5">
             <FeedbackButton className="-ml-0.5" />
-            <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />
+            <SaveIndicator status={saveStatus} savedAt={savedAt} error={saveError} onRetry={onRetrySave} />
             <button onClick={logout} className="text-xs text-ink-muted hover:text-ink text-left flex items-center gap-1.5">
               <LogOut className="w-3.5 h-3.5" /> Logga ut
             </button>
@@ -234,14 +235,14 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
           </div>
           {saveStatus === 'error' && (
             <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3">
-              <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />
+              <SaveIndicator status={saveStatus} savedAt={savedAt} error={saveError} onRetry={onRetrySave} />
             </div>
           )}
           <PlayerBar />
         </header>
         <div className="px-4 pb-32">
           {pathname === '/mer'
-            ? <MoreMenu saveStatus={saveStatus} saveError={saveError} onRetrySave={onRetrySave} logout={logout} />
+            ? <MoreMenu saveStatus={saveStatus} savedAt={savedAt} saveError={saveError} onRetrySave={onRetrySave} logout={logout} />
             : <Outlet />}
         </div>
         </PageTransition>
@@ -276,7 +277,7 @@ export default function AppShell({ logout, saveStatus, saveError, onRetrySave }:
 }
 
 /** Mobile "Mer" page: "Nytt i appen" prompt, secondary destinations, save status, logout and version. */
-function MoreMenu({ logout, saveStatus, saveError, onRetrySave }: Props) {
+function MoreMenu({ logout, saveStatus, savedAt, saveError, onRetrySave }: Props) {
   return (
     <>
       <div className="mb-4 empty:hidden"><WhatsNewPrompt /></div>
@@ -294,7 +295,7 @@ function MoreMenu({ logout, saveStatus, saveError, onRetrySave }: Props) {
         ))}
       </div>
       <div className="flex items-center justify-between mt-4 px-1">
-        <SaveIndicator status={saveStatus} error={saveError} onRetry={onRetrySave} />
+        <SaveIndicator status={saveStatus} savedAt={savedAt} error={saveError} onRetry={onRetrySave} />
         <button onClick={logout} className="h-11 px-4 rounded-full text-sm font-semibold text-red-700 flex items-center gap-2">
           <LogOut className="w-4 h-4" /> Logga ut
         </button>

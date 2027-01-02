@@ -1,12 +1,20 @@
+import { format, isToday } from 'date-fns'
+import { sv } from 'date-fns/locale'
 import type { SaveStatus, SaveError } from '../../hooks/useAutoSave'
 
 interface Props {
   status: SaveStatus
+  savedAt: Date | null
   error: SaveError
   onRetry: () => void
 }
 
-export default function SaveIndicator({ status, error, onRetry }: Props) {
+/** "10:42:07,3", with the day in front when it wasn't today. */
+function formatSavedAt(at: Date): string {
+  return format(at, isToday(at) ? 'HH:mm:ss,S' : 'd MMM HH:mm:ss,S', { locale: sv })
+}
+
+export default function SaveIndicator({ status, savedAt, error, onRetry }: Props) {
   if (status === 'idle') return null
 
   if (status === 'error') {
@@ -34,10 +42,20 @@ export default function SaveIndicator({ status, error, onRetry }: Props) {
     )
   }
 
-  return (
-    <span className="text-xs text-ink-muted select-none">
-      {status === 'saving' && 'Sparar…'}
-      {status === 'saved'  && 'Sparat ✓'}
-    </span>
-  )
+  if (status === 'saved' && savedAt) {
+    // Focusable, so a tap (mobile) or the keyboard shows the time too.
+    return (
+      <span tabIndex={0} className="group relative w-fit text-xs text-ink-muted select-none">
+        Sparat ✓
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute left-0 bottom-full mb-1.5 z-10 px-2.5 py-1.5 rounded-lg bg-ink text-white tabular-nums whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+        >
+          Senast sparat {formatSavedAt(savedAt)}
+        </span>
+      </span>
+    )
+  }
+
+  return <span className="text-xs text-ink-muted select-none">{status === 'saving' ? 'Sparar…' : 'Sparat ✓'}</span>
 }
